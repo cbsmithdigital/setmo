@@ -5,8 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { ConversationProvider, useConversation } from "@elevenlabs/react";
 import { Icon } from "@/components/ui/Icon";
 import { LeadCard } from "@/components/LeadCard";
-import { MicHelp } from "@/components/MicHelp";
 import { mmss } from "@/lib/format";
+import { detectMicBrowser, MIC_HELP, type MicBrowser } from "@/lib/mic-help";
 import type { LeadCard as LeadCardData } from "@/lib/realism/lead-card";
 
 // pre      → the lead card, before dialing
@@ -729,6 +729,46 @@ function SessionInner({
 
 function Centered({ children, top = false }: { children: React.ReactNode; top?: boolean }) {
   return <div className={"call-centered" + (top ? " call-centered-top" : "")}>{children}</div>;
+}
+
+// The browser doesn't change under a call: read it once.
+let micBrowserCache: MicBrowser | null = null;
+function readMicBrowser(): MicBrowser {
+  if (!micBrowserCache) micBrowserCache = detectMicBrowser(navigator.userAgent, navigator.maxTouchPoints ?? 0);
+  return micBrowserCache;
+}
+const serverMicBrowser = (): MicBrowser => "other";
+
+/** "How to turn on your mic": the steps for the browser the trainee is in. */
+function MicHelp() {
+  const help = MIC_HELP[useSyncExternalStore(noSubscribe, readMicBrowser, serverMicBrowser)];
+  return (
+    <div className="card card-pad" style={{ textAlign: "left", marginBottom: 22, fontSize: 14, color: "var(--text-2)" }}>
+      <b style={{ display: "block", color: "var(--text)" }}>How to turn on your mic</b>
+      <span className="muted" style={{ display: "block", fontSize: 12.5, marginBottom: 10 }}>
+        Steps for {help.label}
+      </span>
+      <ol style={{ paddingLeft: 20, display: "grid", gap: 6, listStyle: "decimal" }}>
+        {help.steps.map((step) => (
+          <li key={step}>{withBold(step)}</li>
+        ))}
+      </ol>
+      {help.fallback && <p style={{ marginTop: 10, fontSize: 13 }}>{withBold(help.fallback)}</p>}
+    </div>
+  );
+}
+
+/** "Tap **aA** in the bar" → "Tap <b>aA</b> in the bar". */
+function withBold(text: string) {
+  return text.split("**").map((part, i) =>
+    i % 2 ? (
+      <b key={i} style={{ color: "var(--text)" }}>
+        {part}
+      </b>
+    ) : (
+      part
+    )
+  );
 }
 
 export function LiveSession(props: {
