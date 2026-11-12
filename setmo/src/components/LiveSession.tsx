@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { ConversationProvider, useConversation } from "@elevenlabs/react";
 import { Icon } from "@/components/ui/Icon";
 import { LeadCard } from "@/components/LeadCard";
+import { MicHelp } from "@/components/MicHelp";
 import { mmss } from "@/lib/format";
 import type { LeadCard as LeadCardData } from "@/lib/realism/lead-card";
 
@@ -66,6 +67,20 @@ function readDevice(): Device {
 const noSubscribe = () => () => {};
 function useDevice(): Device {
   return useSyncExternalStore(noSubscribe, readDevice, () => NO_DEVICE);
+}
+
+/** Ask for the microphone again, right on the page (no reload). "blocked" only
+ *  for a refusal; any other mic problem is left for the call start to report, as
+ *  it always has. A granted stream is returned to be held until the call is up. */
+async function askForMic(): Promise<{ blocked: true; stream: null } | { blocked: false; stream: MediaStream | null }> {
+  if (!navigator.mediaDevices?.getUserMedia) return { blocked: false, stream: null };
+  try {
+    return { blocked: false, stream: await navigator.mediaDevices.getUserMedia({ audio: true }) };
+  } catch (e) {
+    const name = (e as { name?: string } | null)?.name;
+    if (name === "NotAllowedError" || name === "SecurityError") return { blocked: true, stream: null };
+    return { blocked: false, stream: null };
+  }
 }
 
 /** Set when the call runs inside a partner's app (an iframe on another site):
@@ -146,6 +161,17 @@ function SessionInner({
   const [muted, setMuted] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
   const [micBlocked, setMicBlocked] = useState(false);
+  // "Try again" asked and the browser still said no.
+  const [micStillBlocked, setMicStillBlocked] = useState(false);
+  // The microphone "Try again" was granted, held until the call is up (or isn't
+  // coming), so the voice SDK's own request finds the grant still live. Safari
+  // can ask again once every track of a grant is stopped.
+  const heldMicRef = useRef<MediaStream | null>(null);
+  const releaseHeldMic = useCallback(() => {
+    heldMicRef.current?.getTracks().forEach((t) => t.stop());
+    heldMicRef.current = null;
+  }, []);
+  useEffect(() => releaseHeldMic, [releaseHeldMic]);
   const [wrapNote, setWrapNote] = useState("Grading your skills and writing your feedback.");
   const [personaName, setPersonaName] = useState<string | null>(null);
   const [prep, setPrep] = useState<Prep>({ status: "loading", card: null, choiceLabel: null, difficulty: null, offer: null, callback: false });
@@ -183,6 +209,7 @@ function SessionInner({
   const conversation = useConversation({
     micMuted: muted,
     onConnect: ({ conversationId }) => {
+      releaseHeldMic();
       connectedRef.current = true;
       conversationIdRef.current = conversationId;
       notify("call.started");
@@ -195,6 +222,7 @@ function SessionInner({
       }).catch(() => {});
     },
     onDisconnect: (details) => {
+      releaseHeldMic();
       if (endingRef.current || phaseRef.current !== "live") return;
       const timeUp = details.reason === "error" && details.context?.type === "max_duration_exceeded";
       if (details.reason === "agent" || timeUp) {
@@ -210,6 +238,7 @@ function SessionInner({
       }
     },
     onError: (msg: string, ctx?: unknown) => {
+      releaseHeldMic();
       if (endingRef.current) return;
       // Mid-call errors from the voice service don't end the call (the socket
       // stays up); a real drop arrives through onDisconnect above.
@@ -332,12 +361,14 @@ function SessionInner({
       const res = await api(`/api/sessions/${sessionId}/connect`, { method: "POST" });
       const cfg = await res.json();
       if (!res.ok) {
+        releaseHeldMic();
         setErrMsg(cfg.error ?? "Couldn't connect the call.");
         notify("error", { message: cfg.error ?? "Couldn't connect the call.", status: res.status });
         go("error");
         return;
       }
       if (!cfg.configured) {
+        releaseHeldMic();
         // A setter should never read a developer message. This happens when a
         // call type has no voice agent wired up yet.
         setErrMsg("This call type isn't ready yet — we've been told. Your minutes weren't used.");
@@ -366,12 +397,31 @@ function SessionInner({
       setShowCard(false);
       go("live");
     } catch {
+      releaseHeldMic();
       setErrMsg("Couldn't connect the call. Check your connection and try again.");
       go("error");
     } finally {
       setBusy(false);
     }
-  }, [conversation, sessionId, go, api, notify]);
+  }, [conversation, sessionId, go, api, notify, releaseHeldMic]);
+
+  // "Try again" on the blocked-mic screen: ask for the microphone right here.
+  // Still refused → stay on the steps, and tell the partner's page as before; no
+  // call is set up. Allowed → hold the grant and start the call as usual.
+  const retryMic = useCallback(async () => {
+    setBusy(true);
+    setMicStillBlocked(false);
+    const mic = await askForMic();
+    if (mic.blocked) {
+      setBusy(false);
+      setMicStillBlocked(true);
+      notify("mic.denied");
+      return;
+    }
+    releaseHeldMic();
+    heldMicRef.current = mic.stream;
+    await startCall();
+  }, [startCall, notify, releaseHeldMic]);
 
   const endCall = useCallback(async () => {
     endingRef.current = true;
@@ -453,29 +503,11 @@ function SessionInner({
         <div className="rise" style={{ textAlign: "center", maxWidth: 460 }}>
           <h2 style={{ fontSize: 24, marginBottom: 12 }}>{micBlocked ? "Your microphone is blocked" : "Couldn't run the call"}</h2>
           <p className="muted" style={{ marginBottom: micBlocked ? 16 : 24 }}>{errMsg}</p>
-          {micBlocked && (
-            <div className="card card-pad" style={{ textAlign: "left", marginBottom: 22, fontSize: 14, color: "var(--text-2)" }}>
-              <b style={{ display: "block", marginBottom: 8, color: "var(--text)" }}>Turn the microphone back on</b>
-              {device.ios ? (
-                <ol style={{ paddingLeft: 18, display: "grid", gap: 6 }}>
-                  <li>Open the iPhone <b>Settings</b> app.</li>
-                  <li>Go to <b>Apps → Safari → Microphone</b> (on older iPhones: <b>Safari → Microphone</b>) and choose <b>Ask</b> or <b>Allow</b>.</li>
-                  <li>Come back here and tap <b>Try again</b> — allow the microphone when asked.</li>
-                </ol>
-              ) : device.android ? (
-                <ol style={{ paddingLeft: 18, display: "grid", gap: 6 }}>
-                  <li>Tap the icon left of the web address (or the ⋮ menu → <b>Settings → Site settings</b>).</li>
-                  <li>Set <b>Microphone</b> to <b>Allow</b> for this site.</li>
-                  <li>Come back here and tap <b>Try again</b>.</li>
-                </ol>
-              ) : (
-                <ol style={{ paddingLeft: 18, display: "grid", gap: 6 }}>
-                  <li>Click the lock or settings icon left of the web address.</li>
-                  <li>Set <b>Microphone</b> to <b>Allow</b> for this site.</li>
-                  <li>Come back here and tap <b>Try again</b>.</li>
-                </ol>
-              )}
-            </div>
+          {micBlocked && <MicHelp />}
+          {micBlocked && micStillBlocked && (
+            <p role="status" style={{ color: "var(--rose)", fontSize: 14, margin: "-8px 0 16px" }}>
+              Your mic is still blocked. Follow the steps above, then try again.
+            </p>
           )}
           <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}>
             {!embedToken && (
@@ -484,8 +516,8 @@ function SessionInner({
               </button>
             )}
             {micBlocked && (
-              <button className="btn btn-primary btn-lg" onClick={startCall} disabled={busy}>
-                Try again
+              <button className="btn btn-primary btn-lg" onClick={retryMic} disabled={busy}>
+                {busy ? "Trying…" : "Try again"}
               </button>
             )}
           </div>
