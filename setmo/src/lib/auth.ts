@@ -5,6 +5,7 @@ import { createClient, isSupabaseConfigured } from "@/lib/supabase/server";
 import type { Role } from "@/generated/prisma/client";
 import { IMPERSONATE_COOKIE } from "@/lib/impersonate-cookie";
 import { readImpersonation } from "@/lib/impersonation";
+import { markJoinedIfReady } from "@/lib/joined";
 
 export type SessionUser = Awaited<ReturnType<typeof loadCurrentUser>>;
 
@@ -130,6 +131,11 @@ export async function requireUser() {
   if (!user) redirect("/login");
   // Disabled accounts lose app access (can't re-enable themselves).
   if (user.status === "DISABLED" && !user.impersonatedBy) redirect("/login?disabled=1");
+  // Using SetMo but still marked invited (they got in without the welcome page,
+  // e.g. through "Forgot password"): mark them joined. Never while viewing as.
+  if (user.status === "INVITED" && !user.impersonatedBy && (await markJoinedIfReady(user.id).catch(() => false))) {
+    return { ...user, status: "ACTIVE" as const };
+  }
   return user;
 }
 
