@@ -2,7 +2,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { getPlatformActor, isPlatformRole } from "@/lib/auth";
 import { logAdminAction } from "@/lib/platform";
-import { fullName } from "@/lib/format";
+import { fullName, personName } from "@/lib/format";
 import { error, json } from "@/lib/api";
 
 const Body = z.object({
@@ -46,7 +46,7 @@ export async function POST(req: Request) {
     }
     const { resendInvite } = await import("@/lib/invites");
     const actorUser = await prisma.user.findUnique({ where: { id: actor.id }, select: { firstName: true, lastName: true } });
-    const inviterName = fullName(actorUser?.firstName, actorUser?.lastName) || "the SetMo team";
+    const inviterName = personName(actorUser?.firstName, actorUser?.lastName) || "The SetMo team";
     const contextName = target.office?.name ?? target.organization?.name ?? "SetMo";
     const origin = new URL(req.url).origin;
     const r = await resendInvite({ email: target.email, contextName, inviterName, origin });

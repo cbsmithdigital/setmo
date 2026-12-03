@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { getCurrentUser, getActiveRole } from "@/lib/auth";
 import { inviteCallCenterMember, resolveManagedOrgId } from "@/lib/callcenter-admin";
-import { fullName } from "@/lib/format";
+import { personName } from "@/lib/format";
 import { error, json } from "@/lib/api";
 import { inDemoAccount } from "@/lib/demo-shared";
 import { withinLimits, tooMany, HOUR, DAY } from "@/lib/rate-limit";
@@ -49,7 +49,7 @@ export async function POST(req: Request) {
     podId: parsed.data.podId,
     officeIds: parsed.data.officeIds,
     inviterId: user.id,
-    inviterName: fullName(user.firstName, user.lastName),
+    inviterName: personName(user.firstName, user.lastName) || "The SetMo team",
     origin,
   });
   if (!res.ok) return error(res.error, 422);

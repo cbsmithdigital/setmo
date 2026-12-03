@@ -4,6 +4,13 @@ export function fullName(firstName?: string | null, lastName?: string | null): s
   return [firstName, lastName].filter(Boolean).join(" ").trim() || "—";
 }
 
+/** A name for a sentence ("Sam Lee invited you…"): empty when there is none, so
+ *  `personName(...) || "The SetMo team"` falls back. (fullName shows "—" for a
+ *  table cell, which would never fall back and lands in the email as "— invited you".) */
+export function personName(firstName?: string | null, lastName?: string | null): string {
+  return [firstName, lastName].filter(Boolean).join(" ").trim();
+}
+
 export function initialsOf(firstName?: string | null, lastName?: string | null): string {
   const a = (firstName ?? "").trim()[0] ?? "";
   const b = (lastName ?? "").trim()[0] ?? "";

@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { getCallCenterManage } from "@/lib/callcenter-admin";
 import { CallCenterManageClient } from "@/components/callcenter/CallCenterManageClient";
 import { UserActions } from "@/components/platform/AdminActions";
+import { SendAllInvitesButton } from "@/components/platform/SendAllInvitesButton";
 import { Icon } from "@/components/ui/Icon";
 
 const ROLE_LABEL: Record<string, string> = {
@@ -27,6 +28,7 @@ export default async function PlatformCallCenterDetailPage({ params }: { params:
     ...data.managers.map((m) => ({ ...m, roleLabel: ROLE_LABEL[m.role] ?? m.role, sub: m.podName || "Whole center" })),
     ...data.agents.map((a) => ({ id: a.id, name: a.name, email: a.email, role: "SETTER", status: a.status, roleLabel: ROLE_LABEL.SETTER, sub: a.podName || "—" })),
   ];
+  const notSetUp = people.filter((u) => u.status === "INVITED").length;
 
   return (
     <>
@@ -46,6 +48,7 @@ export default async function PlatformCallCenterDetailPage({ params }: { params:
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
             <Icon name="team" size={16} />
             <h3 style={{ fontSize: 17 }}>Users</h3>
+            <SendAllInvitesButton orgId={org.id} count={notSetUp} />
           </div>
           {people.length === 0 ? (
             <p className="muted" style={{ fontSize: 13.5 }}>No one yet — send the first invite below.</p>

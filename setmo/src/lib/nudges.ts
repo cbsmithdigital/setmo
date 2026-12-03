@@ -5,7 +5,7 @@ import { isEmailConfigured, sendPracticeNudge, sendTeamIdleNudge, sendGroupUpdat
 import { resendInvite } from "@/lib/invites";
 import { mpaOfficeIds } from "@/lib/group";
 import { unsubscribeToken, unsubscribeUrl } from "@/lib/unsubscribe";
-import { fullName } from "@/lib/format";
+import { fullName, personName } from "@/lib/format";
 import { captureError } from "@/lib/observability";
 
 // Adoption nudges, run weekday mornings by /api/cron/nudges:
@@ -191,7 +191,7 @@ export async function remindPendingInvites({ origin, dryRun }: RunOpts) {
 
     const inviter = u.invitedById ? await prisma.user.findUnique({ where: { id: u.invitedById }, select: { firstName: true, lastName: true } }) : null;
     try {
-      const r = await resendInvite({ email: u.email, contextName: to, inviterName: fullName(inviter?.firstName, inviter?.lastName) || `The ${to} team`, origin, reminder: true });
+      const r = await resendInvite({ email: u.email, contextName: to, inviterName: personName(inviter?.firstName, inviter?.lastName) || `The ${to} team`, origin, reminder: true });
       if (r.ok && !r.previewLink) sent++;
     } catch (e) {
       captureError(e, { scope: "nudge-invite", userId: u.id });
