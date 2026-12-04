@@ -60,12 +60,16 @@ Update this file whenever the build moves. It's the first thing to read when pic
 - [ ] Monthly cap alert email to the customer (counting and the cap itself are built)
 - [ ] First deploy to the new account; confirm the open questions below; run the role-play calls through real Comprehend
 
-### Phase 2: screens (~1 week)
-- [ ] SetMo: real-call settings + BAA record per account (Platform → account → Real calls)
-- [ ] SetMo: roster + settings sync to the box (HMAC)
-- [ ] SetMo: the viewer pass (ES256 JWT), two-step sign-in required (Supabase MFA, free)
-- [ ] SetMo: Real calls list + call page (data loaded from the box in the browser), "Who took this call?" list
-- [ ] SetMo: `/api/realcalls/numbers` receiver → recommendations + notices (no patient details)
+### Phase 2: screens (~1 week), in progress on the same branch
+SetMo-side code lives in `setmo/` on `realcalls-box`. It's not merged, so the live app and database are untouched. Merging needs a schema push (3 new tables; SetMo's `db:push` turns on RLS) and the env vars below.
+- [x] Prisma models: `RealCallAccount` (settings + BAA record per account; account = organization id or single-practice office id, as in Platform → Accounts), `RealCallApiKey` (hashes only), `RealCallStaffStat` (the box's numbers)
+- [x] `src/lib/realcalls.ts`: box settings + roster (GHL location and user ids included), signed sync, viewer pass, numbers receiver. `src/lib/realcalls-crypto.ts`: pure signing, cross-checked by the box's `setmo-compat.test.ts`.
+- [x] Platform → account → **Real calls** card (super admins): BAA record, settings, Calls API keys (shown once), GHL webhook link (shown once), sync status. `POST /api/platform/realcalls` (admin-logged).
+- [x] `GET /api/realcalls/pass`: ES256, 10 minutes, no-store. Never issued during View as. Requires Supabase AAL2 (two-step sign-in).
+- [x] `POST /api/realcalls/numbers`: HMAC; keeps only the account's offices and people
+- [ ] Two-step sign-in: enrollment (Supabase MFA TOTP) + a step-up prompt before Real calls
+- [ ] Real calls list + call page (data loaded from the box in the browser), "Who took this call?" list
+- [ ] Use the numbers: real-call skill scores in recommendations and notices (no patient details)
 
 ### Phase 3: CallRail (3–4 days)
 ### Phase 4: cloud folders (3–5 days, when a customer needs them)
@@ -83,6 +87,11 @@ Update this file whenever the build moves. It's the first thing to read when pic
   1. Set the SSM parameter `/realcalls/setmo-pass-public-key` to SetMo's public key.
   2. Copy both HMAC secrets into SetMo's environment.
   3. Confirm the alert-email subscription (`-c alertEmail=...`).
+- **Connecting SetMo** (Vercel env, Production):
+  - `REALCALLS_API_URL`: the API URL output, e.g. `https://<id>.execute-api.us-east-1.amazonaws.com/prod`. Signatures cover the path from `/v1` on; the stage prefix isn't signed.
+  - `REALCALLS_SYNC_SECRET`: the box's SyncHmacSecret value
+  - `REALCALLS_NUMBERS_SECRET`: the box's NumbersHmacSecret value
+  - `REALCALLS_PASS_PRIVATE_KEY`: an EC P-256 private key in PKCS#8 PEM, on one line with `\n`. Its public key (SPKI PEM) goes in the SSM parameter. Make the pair with `openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt` (private) and `openssl ec -pubout` (public).
 
 ## Open questions to confirm on the first deploy
 
@@ -102,4 +111,5 @@ Update this file whenever the build moves. It's the first thing to read when pic
   - AWS adapters, speakers, the Calls API + GHL intake, sync, viewer, processor, notifier, the role-play corpus, and AWS-SETUP step 5 (deploy access). 53 tests.
   - Adam is setting up the AWS account on 2026-12-05.
   - Recordings path (uploads → Transcribe → queue). 58 tests.
+  - SetMo side, stage 1: schema, library, platform card, pass and numbers routes. SetMo builds; 62 box tests including the SetMo cross-check.
 - **2026-12-03:** Locked-box plan proposed and costed.

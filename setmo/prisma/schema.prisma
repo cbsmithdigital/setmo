@@ -1286,3 +1286,70 @@ model GoalParticipant {
   @@index([setterId])
   @@map("goal_participant")
 }
+
+// ---------- real calls (the box: realcalls/ in this repo) ----------
+// One per account that grades real calls. The account is a group/DSO
+// organization or a single practice (accountId = the organization's id, or the
+// office's id: the same id as Platform → Accounts, and the box's customer id).
+// Patient data never lives here: settings, the BAA record, credential hashes
+// and staff-level numbers only.
+model RealCallAccount {
+  id             String       @id @default(uuid())
+  accountId      String       @unique @map("account_id")
+  baaSignedAt    DateTime?    @map("baa_signed_at") // nothing is processed without it
+  baaSignerName  String?      @map("baa_signer_name")
+  baaSignerTitle String?      @map("baa_signer_title")
+  baaVersion     String?      @map("baa_version")
+  enabled        Boolean      @default(false)
+  services       ServiceKey[] // call types the quick check picks among
+  keepDays       Int          @default(30) @map("keep_days") // masked transcript + key, 7-60
+  namesOnScreen  Boolean      @default(true) @map("names_on_screen")
+  monthlyCap     Int?         @map("monthly_cap") // graded calls a month, null = no cap
+  minSeconds     Int          @default(60) @map("min_seconds")
+  newCallersOnly Boolean      @default(false) @map("new_callers_only")
+  lines          String[] // only calls on these lines (empty = all)
+  doctorNames    String[]     @map("doctor_names") // left unmasked
+  ghlSecretHash  String?      @map("ghl_secret_hash") // SHA-256; the secret is shown once
+  lastSyncedAt   DateTime?    @map("last_synced_at")
+  lastSyncError  String?      @map("last_sync_error")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+
+  apiKeys RealCallApiKey[]
+
+  @@map("real_call_account")
+}
+
+// An integrator's key for the box's Calls API. The key is shown once; only its
+// SHA-256 is kept here and sent to the box.
+model RealCallApiKey {
+  id        String    @id @default(uuid())
+  accountId String    @map("account_id") // RealCallAccount.id
+  label     String
+  hash      String    @unique
+  lastFour  String    @map("last_four")
+  createdAt DateTime  @default(now()) @map("created_at")
+  revokedAt DateTime? @map("revoked_at")
+
+  account RealCallAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@map("real_call_api_key")
+}
+
+// Staff-level numbers from the box, hourly: graded real calls and average scores
+// per staff member. No call words, outcomes, call types or times.
+model RealCallStaffStat {
+  id          String   @id @default(uuid())
+  accountId   String   @map("account_id") // the box's customer id (organization or office id)
+  officeId    String?  @map("office_id")
+  staffUserId String?  @map("staff_user_id") // null: on the "Who took this call?" list
+  graded      Int
+  overall     Decimal  @db.Decimal(3, 1)
+  skills      Json // { skillKey: average }
+  receivedAt  DateTime @default(now()) @map("received_at")
+
+  @@index([accountId, receivedAt])
+  @@index([staffUserId, receivedAt])
+  @@map("real_call_staff_stat")
+}

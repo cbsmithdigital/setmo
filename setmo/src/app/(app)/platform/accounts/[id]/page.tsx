@@ -7,6 +7,8 @@ import { LocationActions, UserActions, GiftCardSwitch } from "@/components/platf
 import { relativeShort } from "@/lib/format";
 import { trialStatus } from "@/lib/trials";
 import { ExtendTrialButton } from "@/components/platform/TrialControls";
+import { RealCallsCard } from "@/components/platform/RealCallsCard";
+import { getRealCallAdmin } from "@/lib/realcalls";
 
 const usd = (v: number) => `$${Math.round(v).toLocaleString()}`;
 
@@ -16,6 +18,8 @@ export default async function PlatformAccountDetailPage({ params }: { params: Pr
   const a = await getPlatformAccountDetail(id);
   if (!a) notFound();
   const trial = a.trialEndsAt ? trialStatus(a.trialEndsAt) : null;
+  // Real calls (BAA record, keys): super admins only.
+  const realCalls = getActiveRole(viewer) === "PLATFORM_ADMIN" ? await getRealCallAdmin(a.id) : null;
 
   return (
     <>
@@ -78,6 +82,8 @@ export default async function PlatformAccountDetailPage({ params }: { params: Pr
             />
           )}
         </div>
+
+        {realCalls && <RealCallsCard accountId={a.id} data={realCalls} />}
 
         {/* locations */}
         <div className="card card-pad rise" style={{ marginBottom: 18 }}>

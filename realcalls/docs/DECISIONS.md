@@ -4,6 +4,11 @@ Newest first. "Adam" entries are the product owner's calls. The others are engin
 
 ## 2026-12-04
 
+- **A real-call "customer" is a Platform account:** an organization, or a single practice's office id when it has no organization. That id is the box's customer id.
+- **SetMo signs passes with node:crypto** (ES256, IEEE P1363 signatures), no new dependency. The signing module is pure, so the box's tests import it and verify both directions.
+- **No real-call access during View as.** Platform staff can't open patient data by viewing as someone.
+- **Real-call setup is super-admin only** (BAA record, keys), and every action goes to the admin log. Keys and webhook secrets are shown once and never stored or logged.
+
 - **Masking reads conversations, not lines:**
   - A turn that ends by asking for a birthday, number, ID, email or name makes the start of the next turn an answer to mask.
   - Any name found (by rules or the detector) is masked everywhere it's said in the call.
