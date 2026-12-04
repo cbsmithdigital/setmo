@@ -75,7 +75,7 @@ This sets up a sign-in that hands out short-lived logins. Claude can deploy from
 
 **c. Assign them:** AWS accounts → select the account → **Assign users or groups** → your user → both permission sets.
 
-**d. The command-line tool on this computer:** install the **AWS CLI v2** for Windows (Amazon's MSI installer, `AWSCLIV2.msi`). It isn't installed yet (checked 2026-12-04). Or tell Claude to install it.
+**d. The command-line tool on this computer:** done. Claude unpacked the **AWS CLI v2** (version 2.43.3) for your Windows user on 2026-12-04, from Amazon's signed installer, without an admin install: `%LOCALAPPDATA%\Programs\AWSCLIV2\Amazon\AWSCLIV2\aws.exe`. It isn't on PATH; Claude calls it by its full path.
 
 **e. Then tell Claude** the portal URL and the 12-digit account ID (top right of the console). Claude will:
 1. set up two sign-in profiles (`aws configure sso`); each sign-in opens your browser for you to approve

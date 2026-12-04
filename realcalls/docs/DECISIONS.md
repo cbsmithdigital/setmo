@@ -4,6 +4,10 @@ Newest first. "Adam" entries are the product owner's calls. The others are engin
 
 ## 2026-12-04
 
+- **Adam: the FoReal sample lives at https://setmo.growdental.ai/foreal.** SetMo serves it like the Team Care deck (proxy `DECKS` map, page in `setmo/public/setmo-foreal-sample.html`, open without login, `X-Robots-Tag: noindex`), so no DNS change was needed. setmo-foreal.vercel.app and setmo-real-call-sample.vercel.app forward to it. SetMo commit 404075c; rollback tag `setmo-rollback-2026-12-04`.
+
+- **Adam created the AWS account and accepted the AWS BAA.** The AWS CLI v2 for the deploy was unpacked for Adam's Windows user from Amazon's signed MSI (`msiexec /a`, no admin install, not on PATH): `%LOCALAPPDATA%\Programs\AWSCLIV2\Amazon\AWSCLIV2\aws.exe`, version 2.43.3.
+
 - **Adam: the real-call product is called FoReal.** On the sample call page he shares with clients for feedback (https://setmo-foreal.vercel.app, "FoReal by SetMo"): "I love that page... let's call it FoReal. I really like the call map you did." Whether SetMo's own Real calls menu and screens say FoReal too is still to confirm.
   - The call map (a timeline of the call marking the strong moment, the turning point and the missed close, each jumping to its transcript line) isn't built. To build it, the grader would mark moments with transcript positions.
 

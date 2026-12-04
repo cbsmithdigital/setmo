@@ -17,11 +17,12 @@ Update this file whenever the build moves. It's the first thing to read when pic
 ## Phases
 
 ### Phase 0: paperwork (Adam), alongside the build
-- [ ] New AWS account in the company's name, on the root-email sign-up and the **Paid plan** (the quick Builder ID sign-up and the Free plan can't take the BAA); root MFA; billing alert ([AWS-SETUP.md](AWS-SETUP.md))
-- [ ] Accept the AWS BAA in AWS Artifact
+- [x] New AWS account in the company's name, on the root-email sign-up and the **Paid plan** (the quick Builder ID sign-up and the Free plan can't take the BAA); root MFA; billing alert ([AWS-SETUP.md](AWS-SETUP.md)). Adam, 2026-12-04.
+- [x] Accept the AWS BAA in AWS Artifact. Adam, 2026-12-04.
 - [ ] AI services opt-out policy (all services)
 - [ ] Claude in Bedrock: Anthropic's use-case form, then one playground message each to Sonnet 4.6 and Haiku 4.5 (the first use starts each model's Marketplace subscription, which the box's roles can't do); raise quotas if they start low
-- [ ] Deploy access for the build (an IAM Identity Center user or role); AWS CLI on the build machine
+- [ ] Deploy access for the build (IAM Identity Center: Admin + RealCallsDeploy permission sets); then Adam sends the access portal URL, the 12-digit account ID and the alert email
+- [x] AWS CLI on the build machine: v2.43.3 unpacked for Adam's Windows user, no admin install, not on PATH: `%LOCALAPPDATA%\Programs\AWSCLIV2\Amazon\AWSCLIV2\aws.exe` (2026-12-04)
 - [ ] Attorney: customer BAA + real-call terms
 - [ ] Cyber/breach insurance quote
 - [ ] **Make the GitHub repo private** before any real call flows (it's public; the box's code lives there)
@@ -82,7 +83,7 @@ SetMo-side code lives in `setmo/` on `realcalls-box`. It's not merged, so the li
   - Merging needs `RealCallStaffStat` in its new shape (the table isn't in production yet) and the new `recommendation.from_real_calls` column (additive, default false).
 
 ### Next ideas from the FoReal sample page (not built; Adam liked the page, 2026-12-04)
-- The sample is at https://setmo-foreal.vercel.app (made-up call). It shows what's built (score, skills with reasons, coaching, stronger lines, caller follow-up, masked transcript, real vs practice, real-call training recommendations) and some concepts.
+- The sample is at https://setmo.growdental.ai/foreal (made-up call), served by SetMo like the Team Care deck; setmo-foreal.vercel.app and setmo-real-call-sample.vercel.app forward to it. It shows what's built (score, skills with reasons, coaching, stronger lines, caller follow-up, masked transcript, real vs practice, real-call training recommendations) and some concepts.
 - **Call map** (Adam: "I really like the call map"): the grader marks moments with transcript positions, and the call screen draws the timeline.
 - Notes beside transcript lines, a "What the AI saw" switch, one-tap practice of the moment, assigning a training by hand, callback reminders, a weekly summary.
 
@@ -131,6 +132,8 @@ SetMo-side code lives in `setmo/` on `realcalls-box`. It's not merged, so the li
 ## Log
 
 - **2026-12-04:**
+  - Adam created the AWS account and accepted the BAA. AWS CLI unpacked for his Windows user. Waiting on AWS-SETUP steps 3–5 and the portal URL, account ID and alert email.
+  - FoReal sample moved to https://setmo.growdental.ai/foreal (SetMo 404075c, rollback tag `setmo-rollback-2026-12-04`); the vercel.app addresses forward to it.
   - FoReal sample page for client feedback (setmo-foreal.vercel.app). Adam named the product FoReal and wants the call map.
   - CallRail built: hourly pull (no webhooks), Healthcare-plan gate, recordings through Transcribe, sealed key with its own KMS key, SetMo setup on the Real calls card. Synth clean (no warnings); 76 box tests.
   - Monthly limit emails at 80% and 100% (SetMo side, from the numbers).
