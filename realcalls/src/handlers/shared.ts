@@ -6,6 +6,13 @@ export function json(statusCode: number, body: unknown) {
   return { statusCode, headers: { "content-type": "application/json", "cache-control": "no-store" }, body: JSON.stringify(body) };
 }
 
+/** Browsers call the viewer straight from SetMo's site: its responses name that
+ *  origin (only that one) so the browser hands them to SetMo's page. */
+export function withCors<T extends { headers?: Record<string, string | number | boolean> }>(res: T, requestOrigin: string | undefined, allowed = process.env.SETMO_ORIGIN): T {
+  if (!allowed || requestOrigin !== allowed) return res;
+  return { ...res, headers: { ...(res.headers ?? {}), "access-control-allow-origin": allowed, vary: "Origin" } };
+}
+
 /** Until a handler is built, it answers 501 (the box isn't deployed yet). */
 export const notBuilt = (what: string) => json(501, { error: `${what} isn't built yet` });
 

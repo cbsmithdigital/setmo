@@ -6,6 +6,7 @@ import { InstallBanner } from "@/components/InstallBanner";
 import { NotifyPrompt } from "@/components/NotifyPrompt";
 import { inDemoAccount } from "@/lib/demo-shared";
 import { tabsFor } from "@/lib/nav-tabs";
+import { hasRealCalls } from "@/lib/realcalls";
 
 // Every authenticated screen depends on the request's auth cookies.
 export const dynamic = "force-dynamic";
@@ -22,6 +23,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // room for it.
   const isAgent = Boolean(user.callCenterPodId) && activeRole === "SETTER";
   const hasTabbar = tabsFor(activeRole, isAgent).length > 0;
+  const realCalls = await hasRealCalls(user);
 
   return (
     <>
@@ -32,6 +34,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           roles={user.roles}
           demoRoles={demoRoles}
           isAgent={isAgent}
+          realCalls={realCalls}
           notifications={!user.impersonatedBy}
           name={fullName(user.firstName, user.lastName)}
           roleLabel={ROLE_LABEL[activeRole]}

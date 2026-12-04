@@ -18,7 +18,7 @@ import type { CallGrade } from "../grade/grader";
 import type { AuditEntry } from "../aws/store";
 import { awsDeps } from "../aws/deps";
 import { parameterValue } from "../aws/config";
-import { bearer, errorName, json, log } from "./shared";
+import { bearer, errorName, header, json, log, withCors } from "./shared";
 
 const Pass = z.object({
   sub: z.string().min(1),
@@ -100,6 +100,11 @@ function summary(r: CallRecord) {
 }
 
 export function makeViewer(getDeps: () => ViewerDeps) {
+  const route = makeRoutes(getDeps);
+  return async (event: APIGatewayProxyEvent): Promise<APIGatewayProxyResult> => withCors(await route(event), header(event.headers, "origin"));
+}
+
+function makeRoutes(getDeps: () => ViewerDeps) {
   return async (event: APIGatewayProxyEvent): Promise<APIGatewayProxyResult> => {
     try {
       const d = getDeps();

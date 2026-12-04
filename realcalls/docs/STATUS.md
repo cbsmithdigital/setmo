@@ -67,8 +67,13 @@ SetMo-side code lives in `setmo/` on `realcalls-box`. It's not merged, so the li
 - [x] Platform → account → **Real calls** card (super admins): BAA record, settings, Calls API keys (shown once), GHL webhook link (shown once), sync status. `POST /api/platform/realcalls` (admin-logged).
 - [x] `GET /api/realcalls/pass`: ES256, 10 minutes, no-store. Never issued during View as. Requires Supabase AAL2 (two-step sign-in).
 - [x] `POST /api/realcalls/numbers`: HMAC; keeps only the account's offices and people
-- [ ] Two-step sign-in: enrollment (Supabase MFA TOTP) + a step-up prompt before Real calls
-- [ ] Real calls list + call page (data loaded from the box in the browser), "Who took this call?" list
+- [x] Two-step sign-in: `TwoStepGate` (Supabase MFA, authenticator app). First time: scan a QR code and confirm a code. After that: a code whenever the session isn't AAL2. To check on the first deploy: TOTP MFA is enabled in the Supabase project (it's on by default).
+- [x] Real calls screens (`/realcalls`, `/realcalls/[id]`; `RealCallsApp`):
+  - Calls load in the browser straight from the box with the pass.
+  - Managers pick an office; staff see their own calls.
+  - The call page shows score, skills with reasons, wins and misses, stronger lines, outcome, the transcript (real names only on screen), and "Who took this call?" assignment.
+  - In the menu, "Live calls" becomes "Real calls" when they're on; staff get "My real calls".
+  - The box's viewer now sends CORS headers for SetMo's origin.
 - [ ] Use the numbers: real-call skill scores in recommendations and notices (no patient details)
 
 ### Phase 3: CallRail (3–4 days)
@@ -112,4 +117,5 @@ SetMo-side code lives in `setmo/` on `realcalls-box`. It's not merged, so the li
   - Adam is setting up the AWS account on 2026-12-05.
   - Recordings path (uploads → Transcribe → queue). 58 tests.
   - SetMo side, stage 1: schema, library, platform card, pass and numbers routes. SetMo builds; 62 box tests including the SetMo cross-check.
+  - SetMo side, stage 2: two-step sign-in gate, the Real calls screens, the menu switch; viewer CORS on the box. SetMo builds; 63 box tests.
 - **2026-12-03:** Locked-box plan proposed and costed.

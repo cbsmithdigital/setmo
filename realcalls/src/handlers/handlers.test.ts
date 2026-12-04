@@ -252,6 +252,20 @@ test("viewer: passes are checked (signature, MFA, age), and people see only thei
   assert.equal((await handler(view(await v.pass(sam), { httpMethod: "POST", resource: "/v1/calls/{id}/assign", pathParameters: { id: "call-1" }, body: JSON.stringify({ staffUserId: "u-kim" }) }))).statusCode, 403);
 });
 
+test("viewer: responses name SetMo's origin for the browser, and no other origin", async () => {
+  const v = await viewerSetup();
+  process.env.SETMO_ORIGIN = "https://setmo.example";
+  try {
+    const token = await v.pass(MANAGER);
+    const fromSetmo = await makeViewer(() => v.deps)(view(token, { resource: "/v1/calls/{id}", pathParameters: { id: "call-1" }, headers: { authorization: `Bearer ${token}`, Origin: "https://setmo.example" } }));
+    assert.equal(fromSetmo.headers?.["access-control-allow-origin"], "https://setmo.example");
+    const fromElsewhere = await makeViewer(() => v.deps)(view(token, { resource: "/v1/calls/{id}", pathParameters: { id: "call-1" }, headers: { authorization: `Bearer ${token}`, Origin: "https://evil.example" } }));
+    assert.equal(fromElsewhere.headers?.["access-control-allow-origin"], undefined);
+  } finally {
+    delete process.env.SETMO_ORIGIN;
+  }
+});
+
 test("viewer: a manager assigns who took the call (roster-checked, logged)", async () => {
   const v = await viewerSetup();
   const handler = makeViewer(() => v.deps);

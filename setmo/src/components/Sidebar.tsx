@@ -151,6 +151,7 @@ export function Sidebar({
   demoRoles = [],
   isAgent = false,
   notifications = true,
+  realCalls = false,
 }: {
   role: string;
   name: string;
@@ -161,10 +162,19 @@ export function Sidebar({
   isAgent?: boolean;
   /** The phone-notifications switch (off while an admin views as someone). */
   notifications?: boolean;
+  /** Real calls are on for this practice: "Live calls" becomes the real-call
+   *  screens (calls load from the HIPAA box), and staff get their own. */
+  realCalls?: boolean;
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const nav = isAgent ? NAV_AGENT : NAV_BY_ROLE[role] ?? NAV_SETTER;
+  const baseNav = isAgent ? NAV_AGENT : NAV_BY_ROLE[role] ?? NAV_SETTER;
+  const realCallsItem: NavItem = { href: "/realcalls", label: role === "SETTER" ? "My real calls" : "Real calls", icon: "sound" };
+  const nav = !realCalls
+    ? baseNav
+    : baseNav.some((n) => n.href.endsWith("/live"))
+      ? baseNav.map((n) => (n.href.endsWith("/live") ? realCallsItem : n))
+      : [...baseNav.slice(0, 2), realCallsItem, ...baseNav.slice(2)];
   // On a phone, the role's most-used screens sit in a bottom tab bar; the rest
   // stay in the menu behind "More" (see nav-tabs.ts).
   const tabHrefs = tabsFor(role, isAgent);

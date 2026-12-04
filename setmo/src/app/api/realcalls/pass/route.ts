@@ -13,5 +13,5 @@ export async function GET() {
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers: noStore });
   const r = await issueViewerPass(user);
   if (!r.ok) return NextResponse.json({ error: r.error, ...(r.needsMfa ? { needsMfa: true } : {}) }, { status: r.status, headers: noStore });
-  return NextResponse.json({ pass: r.pass, apiUrl: r.apiUrl, expiresIn: r.expiresIn }, { headers: noStore });
+  return NextResponse.json({ pass: r.pass, apiUrl: r.apiUrl, expiresIn: r.expiresIn, role: r.role, offices: r.offices, staff: r.staff }, { headers: noStore });
 }

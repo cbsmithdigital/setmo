@@ -147,7 +147,18 @@ export async function newGhlWebhook(accountId: string): Promise<string> {
   return `${c.apiUrl}/hooks/ghl/${accountId}?key=${s.secret}`;
 }
 
-type PassResult = { ok: true; pass: string; apiUrl: string; expiresIn: number } | { ok: false; status: number; error: string; needsMfa?: boolean };
+/** Whether this person's practice has real calls turned on (for the menu). Never while viewing as someone. */
+export async function hasRealCalls(user: NonNullable<SessionUser>): Promise<boolean> {
+  if (user.impersonatedBy || user.callCenterPodId) return false;
+  if (!["SETTER", "OFFICE_ADMIN", "GROUP_ADMIN", "MULTI_PRACTICE_ADMIN"].includes(getActiveRole(user))) return false;
+  const ids = [user.organizationId, user.officeId].filter((x): x is string => Boolean(x));
+  if (!ids.length) return false;
+  return Boolean(await prisma.realCallAccount.findFirst({ where: { accountId: { in: ids }, enabled: true, baaSignedAt: { not: null } }, select: { id: true } }));
+}
+
+type PassResult =
+  | { ok: true; pass: string; apiUrl: string; expiresIn: number; role: "manager" | "staff"; offices: { id: string; name: string }[]; staff: { id: string; name: string; officeId: string }[] }
+  | { ok: false; status: number; error: string; needsMfa?: boolean };
 
 /** A viewer pass for the box: managers get their offices, staff their own calls. */
 export async function issueViewerPass(user: NonNullable<SessionUser>): Promise<PassResult> {
@@ -181,7 +192,21 @@ export async function issueViewerPass(user: NonNullable<SessionUser>): Promise<P
   } else {
     return { ok: false, status: 403, error: "Real calls are for practice managers and their staff" };
   }
-  return { ok: true, pass: signViewerPass({ sub: user.id, cust: acc.accountId, role: passRole, offices, mfa: true }, c.passKey), apiUrl: c.apiUrl, expiresIn: 600 };
+  // Names for the screens (SetMo's own data, not patient data; not in the pass).
+  const officeRows = offices.length ? await prisma.office.findMany({ where: { id: { in: offices } }, select: { id: true, name: true }, orderBy: { name: "asc" } }) : [];
+  const staffRows =
+    passRole === "manager" && offices.length
+      ? await prisma.user.findMany({ where: { officeId: { in: offices }, status: { not: "DISABLED" } }, select: { id: true, firstName: true, lastName: true, email: true, officeId: true }, orderBy: { firstName: "asc" } })
+      : [];
+  return {
+    ok: true,
+    pass: signViewerPass({ sub: user.id, cust: acc.accountId, role: passRole, offices, mfa: true }, c.passKey),
+    apiUrl: c.apiUrl,
+    expiresIn: 600,
+    role: passRole,
+    offices: officeRows,
+    staff: staffRows.map((u) => ({ id: u.id, name: [u.firstName, u.lastName].filter(Boolean).join(" ") || u.email, officeId: u.officeId! })),
+  };
 }
 
 const NumbersBody = z.object({
