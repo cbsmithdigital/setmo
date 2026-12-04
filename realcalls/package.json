@@ -1,0 +1,15 @@
+{
+  "name": "setmo-realcalls",
+  "private": true,
+  "type": "module",
+  "description": "The real-call box: intake, masking, grading and storage for real patient calls, in its own AWS account under Amazon's BAA. Not part of the SetMo web app.",
+  "scripts": {
+    "test": "tsx --test \"src/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "^4.22.4",
+    "typescript": "^5.9.0"
+  }
+}
