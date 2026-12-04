@@ -4,6 +4,9 @@ Newest first. "Adam" entries are the product owner's calls. The others are engin
 
 ## 2026-12-04
 
+- **Adam: the real-call product is called FoReal.** On the sample call page he shares with clients for feedback (https://setmo-foreal.vercel.app, "FoReal by SetMo"): "I love that page... let's call it FoReal. I really like the call map you did." Whether SetMo's own Real calls menu and screens say FoReal too is still to confirm.
+  - The call map (a timeline of the call marking the strong moment, the turning point and the missed close, each jumping to its transcript line) isn't built. To build it, the grader would mark moments with transcript positions.
+
 - **CallRail is pulled hourly, not pushed by webhook.** CallRail's docs, checked 2026-12-04:
   - It never re-sends a webhook, and repeated failures can switch the integration off. A poller was needed anyway.
   - The webhook signing key is per company, shared with every other webhook consumer, and visible to the practice's admins.
