@@ -7,6 +7,11 @@ import { CallCenterManageClient } from "@/components/callcenter/CallCenterManage
 import { UserActions } from "@/components/platform/AdminActions";
 import { SendAllInvitesButton } from "@/components/platform/SendAllInvitesButton";
 import { Icon } from "@/components/ui/Icon";
+import { StatTile } from "@/components/ui/StatTile";
+import { getCallCenterBalance } from "@/lib/usage";
+import { getCenterUsage, usageRows } from "@/lib/callcenter-usage";
+import { UsageCard } from "@/components/callcenter/UsageCard";
+import { UsageByPerson } from "@/components/callcenter/UsageByPerson";
 
 const ROLE_LABEL: Record<string, string> = {
   CALL_CENTER_ADMIN: "Senior manager",
@@ -23,7 +28,8 @@ export default async function PlatformCallCenterDetailPage({ params }: { params:
   const org = await prisma.organization.findFirst({ where: { id, type: "CALL_CENTER" }, select: { id: true, name: true } });
   if (!org) notFound();
 
-  const data = await getCallCenterManage(org.id);
+  const [data, pool, usage] = await Promise.all([getCallCenterManage(org.id), getCallCenterBalance(org.id), getCenterUsage(org.id)]);
+  const day = new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
   const people = [
     ...data.managers.map((m) => ({ ...m, roleLabel: ROLE_LABEL[m.role] ?? m.role, sub: m.podName || "Whole center" })),
     ...data.agents.map((a) => ({ id: a.id, name: a.name, email: a.email, role: "SETTER", status: a.status, roleLabel: ROLE_LABEL.SETTER, sub: a.podName || "—" })),
@@ -68,6 +74,20 @@ export default async function PlatformCallCenterDetailPage({ params }: { params:
             </div>
           )}
         </div>
+
+        {/* The shared pool and who used it: what the center's managers see, in one place. */}
+        <div className="grid g-3">
+          <StatTile lab="Tokens added" val={pool.purchasedTokens.toLocaleString()} sub="lifetime" />
+          <StatTile lab="Used" val={pool.usedTokens.toLocaleString()} sub="practice calls and voice coaching" />
+          <StatTile lab="Left" val={pool.remainingTokens.toLocaleString()} grad="var(--grad-mint)" sub={`~${pool.remainingMin.toLocaleString()} min of practice`} />
+        </div>
+        <UsageCard
+          title="Usage"
+          sub="Everyone on the center's pool. Today and this week start at midnight Central."
+          usage={usage.totals}
+          split={usage.byPod}
+        />
+        <UsageByPerson rows={usageRows(usage.people)} totals={usage.totals} fileName={`setmo-usage-${day}.csv`} />
 
         {/* Full structure console (same one the senior manager uses), org-scoped. */}
         <CallCenterManageClient data={data} orgId={org.id} />

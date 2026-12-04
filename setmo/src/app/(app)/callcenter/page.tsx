@@ -2,6 +2,8 @@ import Link from "next/link";
 import { requireRole, getActiveRole } from "@/lib/auth";
 import { getCallCenterOverview, getFloorOverview, type CallCenterRollup } from "@/lib/callcenter";
 import { managerPodIds } from "@/lib/callcenter-pods";
+import { getCenterUsage, type CenterUsage } from "@/lib/callcenter-usage";
+import { UsageCard } from "@/components/callcenter/UsageCard";
 import { StatTile } from "@/components/ui/StatTile";
 import { Sparkline, Delta } from "@/components/ui/widgets";
 import { Icon } from "@/components/ui/Icon";
@@ -50,19 +52,19 @@ export default async function CallCenterHome() {
     // Every pod they run (a floor manager may have more than one).
     const pods = await managerPodIds(user);
     if (!pods.length) return <NotLinked scope="pod" />;
-    const d = await getFloorOverview(pods);
+    const [d, usage] = await Promise.all([getFloorOverview(pods), user.organizationId ? getCenterUsage(user.organizationId, { podIds: pods }) : null]);
     if (!d) return <NotLinked scope="pod" />;
-    return <FloorHome d={d} />;
+    return <FloorHome d={d} usage={usage} />;
   }
 
   // Senior manager → center-wide overview (all pods).
-  const data = user.organizationId ? await getCallCenterOverview(user.organizationId) : null;
-  if (!data) return <NotLinked scope="call center" />;
-  return <SeniorHome data={data} />;
+  const [data, usage] = user.organizationId ? await Promise.all([getCallCenterOverview(user.organizationId), getCenterUsage(user.organizationId)]) : [null, null];
+  if (!data || !usage) return <NotLinked scope="call center" />;
+  return <SeniorHome data={data} usage={usage} />;
 }
 
 // ---- Floor manager: pod dashboard, office-admin parity ----
-function FloorHome({ d }: { d: NonNullable<Awaited<ReturnType<typeof getFloorOverview>>> }) {
+function FloorHome({ d, usage }: { d: NonNullable<Awaited<ReturnType<typeof getFloorOverview>>>; usage: CenterUsage | null }) {
   const poolPct = d.pool.purchasedMin ? Math.max(0, Math.min(100, (d.pool.remainingMin / d.pool.purchasedMin) * 100)) : 0;
   const glance = d.team.slice(0, 5);
   return (
@@ -74,7 +76,7 @@ function FloorHome({ d }: { d: NonNullable<Awaited<ReturnType<typeof getFloorOve
         </div>
         <div className="tb-right" style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <span className="chip" title="Pooled practice balance (managed by your senior manager)">
-            <Icon name="card" size={13} /> {(d.pool.remainingMin * 10).toLocaleString()} tokens · ~{d.pool.remainingMin.toLocaleString()} min
+            <Icon name="card" size={13} /> {d.pool.remainingTokens.toLocaleString()} tokens · ~{d.pool.remainingMin.toLocaleString()} min
           </span>
         </div>
       </div>
@@ -111,6 +113,19 @@ function FloorHome({ d }: { d: NonNullable<Awaited<ReturnType<typeof getFloorOve
           </div>
         </div>
 
+        {usage && (
+          <div style={{ marginBottom: 18 }}>
+            <UsageCard
+              title={d.podCount > 1 ? "Your pods' usage" : "Pod usage"}
+              sub={`Practice calls and voice coaching on the shared pool by everyone in ${d.podName}. Today and this week start at midnight Central.`}
+              usage={usage.totals}
+              split={usage.byRole}
+              splitLabel="Tokens by role"
+              link={{ href: "/callcenter/team", label: "By agent →" }}
+            />
+          </div>
+        )}
+
         <div className="grid g-2" style={{ gridTemplateColumns: "1.5fr 1fr", marginBottom: 18 }}>
           {/* team at a glance */}
           <div className="card card-pad rise">
@@ -139,8 +154,8 @@ function FloorHome({ d }: { d: NonNullable<Awaited<ReturnType<typeof getFloorOve
           <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
             <div className="card card-pad rise" style={{ animationDelay: ".05s" }}>
               <h3 style={{ fontSize: 16, marginBottom: 10 }}>Practice pool</h3>
-              <div style={{ fontFamily: "var(--font-lato)", fontWeight: 900, fontSize: 30 }} className="grad-text">{(d.pool.remainingMin * 10).toLocaleString()}</div>
-              <div className="muted" style={{ fontSize: 12.5, marginBottom: 10 }}>tokens left of {(d.pool.purchasedMin * 10).toLocaleString()}</div>
+              <div style={{ fontFamily: "var(--font-lato)", fontWeight: 900, fontSize: 30 }} className="grad-text">{d.pool.remainingTokens.toLocaleString()}</div>
+              <div className="muted" style={{ fontSize: 12.5, marginBottom: 10 }}>tokens left of {d.pool.purchasedTokens.toLocaleString()}</div>
               <div style={{ height: 8, borderRadius: 99, background: "var(--s3)", overflow: "hidden" }}>
                 <div style={{ width: `${poolPct}%`, height: "100%", borderRadius: 99, background: "var(--grad-mint)" }} />
               </div>
@@ -200,7 +215,7 @@ function FloorHome({ d }: { d: NonNullable<Awaited<ReturnType<typeof getFloorOve
 }
 
 // ---- Senior manager: whole call center (all pods) ----
-function SeniorHome({ data }: { data: Awaited<ReturnType<typeof getCallCenterOverview>> }) {
+function SeniorHome({ data, usage }: { data: Awaited<ReturnType<typeof getCallCenterOverview>>; usage: CenterUsage }) {
   return (
     <>
       <div className="topbar">
@@ -211,7 +226,7 @@ function SeniorHome({ data }: { data: Awaited<ReturnType<typeof getCallCenterOve
         <div className="tb-right" style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <Link className="btn btn-ghost" href="/callcenter/manage" style={{ padding: "6px 12px", fontSize: 13 }}><Icon name="team" size={14} /> Manage</Link>
           <span className="chip" title="Pooled practice balance">
-            <Icon name="card" size={13} /> {(data.pool.remainingMin * 10).toLocaleString()} tokens · ~{data.pool.remainingMin.toLocaleString()} min
+            <Icon name="card" size={13} /> {data.pool.remainingTokens.toLocaleString()} tokens · ~{data.pool.remainingMin.toLocaleString()} min
           </span>
         </div>
       </div>
@@ -222,6 +237,16 @@ function SeniorHome({ data }: { data: Awaited<ReturnType<typeof getCallCenterOve
           <StatTile lab="Active agents" val={String(data.activeAgents)} sub={`of ${data.totalAgents}`} />
           <StatTile lab="Served offices" val={String(data.offices.length)} sub="practices you call for" />
           <StatTile lab="Sessions this week" val={String(data.sessionsThisWeek)} sub="practice reps" subClass="up" />
+        </div>
+
+        <div style={{ marginBottom: 18 }}>
+          <UsageCard
+            title="Center usage"
+            sub="Practice calls and voice coaching on the shared pool, everyone included. Today and this week start at midnight Central."
+            usage={usage.totals}
+            split={usage.byPod}
+            link={{ href: "/callcenter/billing", label: "By person →" }}
+          />
         </div>
 
         {data.pods.length > 0 && (

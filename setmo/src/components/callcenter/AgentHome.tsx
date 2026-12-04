@@ -8,6 +8,8 @@ import { Icon } from "@/components/ui/Icon";
 import { OnboardingChecklist } from "@/components/office/OnboardingChecklist";
 import { SetterGoals } from "@/components/goals/SetterGoals";
 import { greeting, whenLabel, mmss } from "@/lib/format";
+import { getCenterUsage } from "@/lib/callcenter-usage";
+import { UsageCard } from "@/components/callcenter/UsageCard";
 
 // A call-center phone agent's home — full parity with the setter dashboard, but
 // pooled allowance, pod ranking, and stats aggregated across the offices they
@@ -25,10 +27,11 @@ export async function AgentHome({ userId, first }: { userId: string; first: stri
       </>
     );
   }
-  const [detail, goals, onboarding] = await Promise.all([
+  const [detail, goals, onboarding, usage] = await Promise.all([
     getAgentDetail(userId),
     listGoalsForSetter(userId),
     getSetterOnboarding(userId),
+    getCenterUsage(d.orgId, { userId }),
   ]);
 
   return (
@@ -63,6 +66,11 @@ export async function AgentHome({ userId, first }: { userId: string; first: stri
           <StatTile lab="Best skill" val={d.best ? d.best.score.toFixed(1) : "—"} grad="var(--grad-mint)" sub={d.best?.name} />
           <StatTile lab="Focus area" val={d.focus ? d.focus.score.toFixed(1) : "—"} grad="linear-gradient(135deg,#fbbf24,#f59e0b)" sub={d.focus?.name} />
           <StatTile lab="Pod rank" val={d.myRank ? `#${d.myRank}` : "—"} sub={`of ${d.podCount} in ${d.podName}`} subClass="up" />
+        </div>
+
+        {/* own usage on the shared pool */}
+        <div style={{ marginBottom: 18 }}>
+          <UsageCard title="My usage" sub="Your practice calls and voice coaching on the shared pool. Today and this week start at midnight Central." usage={usage.totals} />
         </div>
 
         <div className="grid g-2" style={{ gridTemplateColumns: "1.5fr 1fr" }}>

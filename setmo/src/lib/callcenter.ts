@@ -233,6 +233,7 @@ export async function getAgentHome(userId: string) {
   const leaderboard = podAgents.slice(0, 3).map((a, i) => ({ rank: i + 1, name: a.name, initials: initialsFrom(a.name), score: a.overall, me: a.id === userId, top: i === 0 }));
 
   return {
+    orgId,
     firstName: agent.firstName ?? "there",
     podName: agent.pod.name,
     allowance: { purchasedMin: pool.purchasedMin, usedMin: pool.usedMin, remainingMin: pool.remainingMin },

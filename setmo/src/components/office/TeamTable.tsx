@@ -24,9 +24,20 @@ function trendColor(status: string) {
   return status === "watch" ? "#fbbf24" : status === "new" ? "#a78bfa" : "#34d399";
 }
 
+type Usage = { tokens: number; minutes: number; seconds: number };
+type UsageKey = "today" | "week" | "month";
+const USAGE_COLS: [UsageKey, string][] = [["today", "Today"], ["week", "This week"], ["month", "This month"]];
+
 // Reused by the office team page (setters) and the call-center floor-manager team
-// page (agents) — `hrefBase`/`noun` retarget the row links + labels.
-export function TeamTable({ rows, hrefBase = "/office/team", noun = "setter" }: { rows: Row[]; hrefBase?: string; noun?: string }) {
+// page (agents) — `hrefBase`/`noun` retarget the row links + labels. With `usage`
+// (call centers: tokens on the shared pool), the hours-used column becomes
+// today / this week / this month, and clicking one sorts by it.
+export function TeamTable({ rows, hrefBase = "/office/team", noun = "setter", usage }: {
+  rows: Row[];
+  hrefBase?: string;
+  noun?: string;
+  usage?: Record<string, Record<UsageKey, Usage>>;
+}) {
   const nounCap = noun.charAt(0).toUpperCase() + noun.slice(1);
   const FILTERS: [string, string][] = [
     ["all", `All ${noun}s`],
@@ -34,15 +45,20 @@ export function TeamTable({ rows, hrefBase = "/office/team", noun = "setter" }: 
     ["attention", "Needs attention"],
   ];
   const [filter, setFilter] = useState("all");
-  const filtered = rows.filter((t) =>
-    filter === "all"
-      ? true
-      : filter === "rising"
-        ? t.status === "rising" || t.status === "top"
-        : t.status === "watch" || t.status === "new"
-  );
+  const [sortBy, setSortBy] = useState<UsageKey | null>(null); // null: the order given (by score)
+  const zero: Usage = { tokens: 0, minutes: 0, seconds: 0 };
+  const use = (id: string, k: UsageKey) => usage?.[id]?.[k] ?? zero;
+  const filtered = rows
+    .filter((t) =>
+      filter === "all"
+        ? true
+        : filter === "rising"
+          ? t.status === "rising" || t.status === "top"
+          : t.status === "watch" || t.status === "new"
+    )
+    .sort((a, b) => (sortBy ? use(b.id, sortBy).seconds - use(a.id, sortBy).seconds : 0));
 
-  const cols = "2fr 1.3fr 1fr 1.3fr 1.6fr 30px";
+  const cols = usage ? "2fr .75fr .75fr .75fr .7fr 1.3fr 1.4fr 30px" : "2fr 1.3fr 1fr 1.3fr 1.6fr 30px";
 
   return (
     <>
@@ -55,13 +71,22 @@ export function TeamTable({ rows, hrefBase = "/office/team", noun = "setter" }: 
       </div>
 
       <div className="card rise" style={{ overflowX: "auto" }}>
-        <div className="tt-inner" style={{ minWidth: 680 }}>
+        <div className="tt-inner" style={{ minWidth: usage ? 860 : 680 }}>
         <div
           className="tt-row"
           style={{ display: "grid", gridTemplateColumns: cols, gap: 16, padding: "14px 22px", borderBottom: "1px solid var(--line)", fontSize: 11.5, fontWeight: 700, letterSpacing: ".08em", textTransform: "uppercase", color: "var(--muted)" }}
         >
           <div>{nounCap}</div>
-          <div className="tt-opt">Usage</div>
+          {usage ? (
+            USAGE_COLS.map(([k, label]) => (
+              <button key={k} className="tt-opt" onClick={() => setSortBy(sortBy === k ? null : k)} title={`Sort by tokens used ${label.toLowerCase()}`}
+                style={{ all: "unset", cursor: "pointer", color: sortBy === k ? "var(--text)" : "var(--muted)" }}>
+                {label}{sortBy === k ? " ↓" : ""}
+              </button>
+            ))
+          ) : (
+            <div className="tt-opt">Usage</div>
+          )}
           <div className="tt-opt">Sessions</div>
           <div>Avg score</div>
           <div className="tt-opt">Coach next</div>
@@ -84,14 +109,26 @@ export function TeamTable({ rows, hrefBase = "/office/team", noun = "setter" }: 
                 <div className="muted" style={{ fontSize: 12 }}>{t.podName ? `${t.podName} · ` : ""}Active {relativeShort(t.lastActive ? new Date(t.lastActive) : null)}</div>
               </div>
             </div>
-            <div className="tt-opt">
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <div style={{ flex: 1, height: 6, borderRadius: 99, background: "#181828", overflow: "hidden", maxWidth: 90 }}>
-                  <div style={{ height: "100%", width: Math.min(100, (t.usageHours / 3) * 100) + "%", background: "var(--grad)", borderRadius: 99 }} />
+            {usage ? (
+              USAGE_COLS.map(([k]) => {
+                const u = use(t.id, k);
+                return (
+                  <div key={k} className="tt-opt">
+                    <div style={{ fontWeight: 700, fontSize: 14 }}>{u.tokens.toLocaleString()}</div>
+                    <div className="muted" style={{ fontSize: 11.5 }}>{u.seconds ? (u.minutes ? `${u.minutes} min` : "<1 min") : "tokens"}</div>
+                  </div>
+                );
+              })
+            ) : (
+              <div className="tt-opt">
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <div style={{ flex: 1, height: 6, borderRadius: 99, background: "#181828", overflow: "hidden", maxWidth: 90 }}>
+                    <div style={{ height: "100%", width: Math.min(100, (t.usageHours / 3) * 100) + "%", background: "var(--grad)", borderRadius: 99 }} />
+                  </div>
                 </div>
+                <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>{t.usageHours.toFixed(1)}h used</div>
               </div>
-              <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>{t.usageHours.toFixed(1)}h used</div>
-            </div>
+            )}
             <div className="tt-opt" style={{ fontWeight: 600, fontSize: 14 }}>{t.sessions}</div>
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <Sparkline data={t.trend.length > 1 ? t.trend : [t.avg || 0, t.avg || 0]} w={56} h={26} color={trendColor(t.status)} fill={false} />

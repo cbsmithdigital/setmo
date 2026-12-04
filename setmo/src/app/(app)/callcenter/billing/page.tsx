@@ -3,6 +3,8 @@ import { getCallCenterBalance } from "@/lib/usage";
 import { getPricingConfig } from "@/lib/config";
 import { StatTile } from "@/components/ui/StatTile";
 import { CallCenterTokenPurchase } from "@/components/billing/CallCenterTokenPurchase";
+import { getCenterUsage, usageRows } from "@/lib/callcenter-usage";
+import { UsageByPerson } from "@/components/callcenter/UsageByPerson";
 
 export default async function CallCenterBillingPage() {
   const user = await requireRole("CALL_CENTER_ADMIN", "CALL_CENTER_MANAGER");
@@ -16,8 +18,8 @@ export default async function CallCenterBillingPage() {
       </>
     );
   }
-  const [balance, pricing] = await Promise.all([getCallCenterBalance(orgId), getPricingConfig()]);
-  const tk = (min: number) => (min * 10).toLocaleString();
+  const [balance, pricing, usage] = await Promise.all([getCallCenterBalance(orgId), getPricingConfig(), senior ? getCenterUsage(orgId) : null]);
+  const day = new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
 
   return (
     <>
@@ -30,15 +32,26 @@ export default async function CallCenterBillingPage() {
 
       <div className="content">
         <div className="grid g-3 rise" style={{ marginBottom: 18 }}>
-          <StatTile lab="Tokens remaining" val={tk(balance.remainingMin)} grad="var(--grad-mint)" sub={`~${balance.remainingMin.toLocaleString()} min of practice`} />
-          <StatTile lab="Purchased" val={tk(balance.purchasedMin)} sub="lifetime · rolls over" />
-          <StatTile lab="Used" val={tk(balance.usedMin)} sub="across all agents" />
+          <StatTile lab="Tokens remaining" val={balance.remainingTokens.toLocaleString()} grad="var(--grad-mint)" sub={`~${balance.remainingMin.toLocaleString()} min of practice`} />
+          <StatTile lab="Purchased" val={balance.purchasedTokens.toLocaleString()} sub="lifetime · rolls over" />
+          <StatTile lab="Used" val={balance.usedTokens.toLocaleString()} sub="practice calls and voice coaching, everyone" />
         </div>
 
         {senior ? (
           <CallCenterTokenPurchase cfg={pricing} />
         ) : (
           <div className="card card-pad"><p className="muted" style={{ fontSize: 14 }}>Your senior manager funds the shared pool. Ping them if the balance is running low.</p></div>
+        )}
+
+        {usage && (
+          <div id="usage" style={{ marginTop: 18 }}>
+            <UsageByPerson
+              rows={usageRows(usage.people)}
+              totals={usage.totals}
+              fileName={`setmo-usage-${day}.csv`}
+              sub="Every practice call and minute of voice coaching on the pool, managers included. Today and this week start at midnight Central."
+            />
+          </div>
         )}
       </div>
     </>

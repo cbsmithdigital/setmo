@@ -419,16 +419,29 @@ export async function sweepOrgCoachThresholds(): Promise<{ checked: number }> {
 
 /** The call-center pooled practice balance: purchased CallCenterBundle minutes
  *  minus all its agents' practice-call consumption (across every served office). */
-export async function getCallCenterBalance(orgId: string): Promise<{ purchasedMin: number; usedMin: number; remainingMin: number; remainingSeconds: number }> {
+export async function getCallCenterBalance(orgId: string): Promise<{
+  purchasedMin: number;
+  usedMin: number;
+  remainingMin: number;
+  remainingSeconds: number;
+  // To the exact 6-second token (the minutes above are rounded), for display:
+  // the usage cards (lib/callcenter-usage) add up to usedTokens exactly.
+  purchasedTokens: number;
+  usedTokens: number;
+  remainingTokens: number;
+}> {
   const [purchases, used] = await Promise.all([
     prisma.callCenterBundle.aggregate({ where: { organizationId: orgId }, _sum: { minutesPurchased: true } }),
     // kind LIVE excluded: ingested real calls never draw down the call-center pool
     prisma.session.aggregate({ where: { callCenterOrgId: orgId, isAudit: false, kind: { not: "LIVE" }, status: { not: "FAILED" }, durationSeconds: { not: null } }, _sum: { durationSeconds: true } }),
   ]);
   const purchasedMin = purchases._sum.minutesPurchased ?? 0;
-  const usedMin = Math.round((used._sum.durationSeconds ?? 0) / 60);
+  const usedSeconds = used._sum.durationSeconds ?? 0;
+  const usedMin = Math.round(usedSeconds / 60);
   const remainingMin = purchasedMin - usedMin;
-  return { purchasedMin, usedMin, remainingMin, remainingSeconds: Math.max(0, remainingMin * 60) };
+  const purchasedTokens = purchasedMin * 10;
+  const usedTokens = Math.round(usedSeconds / 6);
+  return { purchasedMin, usedMin, remainingMin, remainingSeconds: Math.max(0, remainingMin * 60), purchasedTokens, usedTokens, remainingTokens: purchasedTokens - usedTokens };
 }
 
 /** Pre-session gate for a call-center agent's practice call (checks the pool). */

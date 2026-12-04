@@ -3,6 +3,7 @@ import { requireRole, getActiveRole } from "@/lib/auth";
 import { resolveAnalyticsRange } from "@/lib/queries";
 import { getPodTeam, getPodSkillMatrix, getCenterTeam, getCenterSkillMatrix } from "@/lib/callcenter";
 import { managerPodIds } from "@/lib/callcenter-pods";
+import { getCenterUsage, usageById } from "@/lib/callcenter-usage";
 import { TeamTable } from "@/components/office/TeamTable";
 import { ProgressControls } from "@/components/progress/ProgressControls";
 import { SkillMatrix } from "@/components/office/SkillMatrix";
@@ -40,9 +41,13 @@ export default async function CallCenterTeamPage({
     );
   }
 
-  const [team, matrix] = senior
-    ? await Promise.all([getCenterTeam(scopeId, range), getCenterSkillMatrix(scopeId, range)])
-    : await Promise.all([getPodTeam(pods, range), getPodSkillMatrix(pods, range)]);
+  const [[team, matrix], usage] = await Promise.all([
+    senior
+      ? Promise.all([getCenterTeam(scopeId, range), getCenterSkillMatrix(scopeId, range)])
+      : Promise.all([getPodTeam(pods, range), getPodSkillMatrix(pods, range)]),
+    // Tokens on the shared pool today / this week / this month, per agent.
+    user.organizationId ? getCenterUsage(user.organizationId, senior ? {} : { podIds: pods }) : null,
+  ]);
 
   return (
     <>
@@ -60,7 +65,8 @@ export default async function CallCenterTeamPage({
         </div>
       </div>
       <div className="content">
-        <TeamTable rows={team} hrefBase="/callcenter/agent" noun="agent" />
+        <TeamTable rows={team} hrefBase="/callcenter/agent" noun="agent" usage={usage ? usageById(usage.people) : undefined} />
+        <p className="muted" style={{ fontSize: 12, marginTop: 8 }}>Today, this week and this month: tokens used on the shared pool (practice calls and voice coaching), whatever the period above. Days start at midnight Central.</p>
 
         <div className="card card-pad rise" style={{ marginTop: 18 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
