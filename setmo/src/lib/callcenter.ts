@@ -4,6 +4,7 @@ import { skillName, skillShort, rubricFor } from "@/lib/skills";
 import { getCallCenterBalance } from "@/lib/usage";
 import { getSetterAnalytics, getOfficeCatalog, type AnalyticsRange } from "@/lib/queries";
 import { computeStatus, thisMonthRange, type TeamRow } from "@/lib/office";
+import { podsLabel } from "@/lib/callcenter-pods";
 
 // Agent-centric rollups for the call-center tenant: phone agents shared across
 // many served offices, organized into floor-manager pods. Everything is scoped by
@@ -165,13 +166,27 @@ export async function getCallCenterOverview(orgId: string) {
   return { name: org?.name ?? "Call center", pool, ...rollup };
 }
 
-/** Floor-manager view: a single pod. */
-export async function getPodOverview(podId: string) {
-  const pod = await prisma.pod.findUnique({ where: { id: podId }, select: { id: true, name: true, organizationId: true } });
-  if (!pod) return null;
-  const rollup = await buildRollup(pod.organizationId, [podId]);
-  const pool = await getCallCenterBalance(pod.organizationId);
-  return { name: pod.name, orgId: pod.organizationId, pool, ...rollup };
+/** One pod or several (a floor manager may run more than one), resolved to real
+ *  pods of a single call center, in the order given. */
+async function resolvePods(podIdOrIds: string | string[]) {
+  const ids = Array.isArray(podIdOrIds) ? podIdOrIds : [podIdOrIds];
+  if (!ids.length) return null;
+  const found = await prisma.pod.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, organizationId: true } });
+  const byId = new Map(found.map((p) => [p.id, p]));
+  const ordered = ids.map((id) => byId.get(id)).filter((p): p is NonNullable<typeof p> => Boolean(p));
+  if (!ordered.length) return null;
+  const orgId = ordered[0].organizationId;
+  const pods = ordered.filter((p) => p.organizationId === orgId); // never mix two centers
+  return { orgId, ids: pods.map((p) => p.id), name: podsLabel(pods.map((p) => p.name)), podName: new Map(pods.map((p) => [p.id, p.name])) };
+}
+
+/** Floor-manager view: one pod, or every pod a floor manager runs. */
+export async function getPodOverview(podIdOrIds: string | string[]) {
+  const scope = await resolvePods(podIdOrIds);
+  if (!scope) return null;
+  const rollup = await buildRollup(scope.orgId, scope.ids);
+  const pool = await getCallCenterBalance(scope.orgId);
+  return { name: scope.name, orgId: scope.orgId, podCount: scope.ids.length, pool, ...rollup };
 }
 
 const initialsFrom = (name: string) => {
@@ -239,14 +254,17 @@ type LbRow = { rank: number; name: string; sub?: string; initials: string; score
 /** Agent leaderboards: their pod + the whole call center, ranked by avg score.
  *  Reuses the sorted rollups (buildRollup already orders agents by overall).
  *  Works for a phone agent (ranks with "You" highlighted) AND a floor manager
- *  (same pod boards, no self-highlight) — anyone with a callCenterPodId. */
-export async function getAgentLeaderboards(userId: string) {
+ *  (same pod boards, no self-highlight) — anyone with a callCenterPodId. A floor
+ *  manager who runs several pods passes them all (`managerPods`) and gets one
+ *  board across them, each row tagged with its pod. */
+export async function getAgentLeaderboards(userId: string, managerPods?: string[]) {
   const agent = await prisma.user.findFirst({ where: { id: userId }, select: { callCenterPodId: true, pod: { select: { organizationId: true, name: true } } } });
   if (!agent?.callCenterPodId || !agent.pod) return null;
-  const [center, pod] = await Promise.all([getCallCenterOverview(agent.pod.organizationId), getPodOverview(agent.callCenterPodId)]);
+  const pods = managerPods?.length ? managerPods : [agent.callCenterPodId];
+  const [center, pod] = await Promise.all([getCallCenterOverview(agent.pod.organizationId), getPodOverview(pods)]);
   const toRows = (agents: { id: string; name: string; overall: number; sessions: number; podName: string }[], withPod: boolean): LbRow[] =>
     agents.filter((a) => a.sessions > 0).map((a, i) => ({ rank: i + 1, name: a.name, sub: withPod ? a.podName : undefined, initials: initialsFrom(a.name), score: a.overall, movement: 0, me: a.id === userId, top: i === 0 }));
-  return { pod: toRows(pod?.agents ?? [], false), center: toRows(center.agents, true), podName: agent.pod.name };
+  return { pod: toRows(pod?.agents ?? [], (pod?.podCount ?? 1) > 1), center: toRows(center.agents, true), podName: pod?.name || agent.pod.name };
 }
 
 /** Senior leaderboards: every agent center-wide (each tagged with its pod) +
@@ -343,17 +361,22 @@ function buildAgentMatrix(
 
 const SESS_INCLUDE = { evaluation: { select: { overallScore: true } } } as const;
 
-/** Per-agent aggregates for one pod over a window (default: this month) — the
- *  call-center analog of getOfficeTeam, returning office-compatible TeamRow[]. */
-export async function getPodTeam(podId: string, range: AnalyticsRange = thisMonthRange()): Promise<TeamRow[]> {
-  const pod = await prisma.pod.findUnique({ where: { id: podId }, select: { organizationId: true } });
-  if (!pod) return [];
+/** Per-agent aggregates for a pod (or every pod a floor manager runs) over a
+ *  window (default: this month) — the call-center analog of getOfficeTeam,
+ *  returning office-compatible TeamRow[]. Across several pods each row carries
+ *  its podName, as the center-wide roster does. */
+export async function getPodTeam(podIdOrIds: string | string[], range: AnalyticsRange = thisMonthRange()): Promise<(TeamRow & { podName?: string })[]> {
+  const scope = await resolvePods(podIdOrIds);
+  if (!scope) return [];
+  const inPods = { callCenterPodId: { in: scope.ids } };
   const [agents, sessions, recs] = await Promise.all([
-    prisma.user.findMany({ where: { role: "SETTER", status: "ACTIVE", callCenterPodId: podId }, select: { id: true, firstName: true, lastName: true } }),
-    prisma.session.findMany({ where: { callCenterOrgId: pod.organizationId, kind: "PRACTICE", status: "SCORED", durationSeconds: { gte: 60 }, startedAt: { gte: range.from, lte: range.to }, setter: { callCenterPodId: podId } }, orderBy: { startedAt: "asc" }, include: SESS_INCLUDE }),
-    prisma.recommendation.findMany({ where: { status: "ACTIVE", setter: { callCenterPodId: podId } }, orderBy: { createdAt: "desc" } }),
+    prisma.user.findMany({ where: { role: "SETTER", status: "ACTIVE", ...inPods }, select: { id: true, firstName: true, lastName: true, callCenterPodId: true } }),
+    prisma.session.findMany({ where: { callCenterOrgId: scope.orgId, kind: "PRACTICE", status: "SCORED", durationSeconds: { gte: 60 }, startedAt: { gte: range.from, lte: range.to }, setter: inPods }, orderBy: { startedAt: "asc" }, include: SESS_INCLUDE }),
+    prisma.recommendation.findMany({ where: { status: "ACTIVE", setter: inPods }, orderBy: { createdAt: "desc" } }),
   ]);
-  return buildTeamRows(agents, sessions, recs);
+  const multi = scope.ids.length > 1;
+  const rows: TeamAgent[] = agents.map((a) => ({ id: a.id, firstName: a.firstName, lastName: a.lastName, ...(multi ? { podName: scope.podName.get(a.callCenterPodId ?? "") ?? "" } : {}) }));
+  return buildTeamRows(rows, sessions, recs);
 }
 
 /** Center-wide per-agent aggregates across EVERY pod in the org (senior view).
@@ -370,13 +393,15 @@ export async function getCenterTeam(orgId: string, range: AnalyticsRange = thisM
 
 const MATRIX_INCLUDE = { evaluation: { include: { skills: true } } } as const;
 
-/** Agent × skill matrix for one pod over a window — office-compatible shape. */
-export async function getPodSkillMatrix(podId: string, range: AnalyticsRange = thisMonthRange()) {
-  const pod = await prisma.pod.findUnique({ where: { id: podId }, select: { organizationId: true } });
-  if (!pod) return { skills: [] as { key: string; short: string }[], rows: [] as { id: string; name: string; avg: number; cells: { key: string; score: number | null }[] }[] };
+/** Agent × skill matrix for a pod (or every pod a floor manager runs) over a
+ *  window — office-compatible shape. */
+export async function getPodSkillMatrix(podIdOrIds: string | string[], range: AnalyticsRange = thisMonthRange()) {
+  const scope = await resolvePods(podIdOrIds);
+  if (!scope) return { skills: [] as { key: string; short: string }[], rows: [] as { id: string; name: string; avg: number; cells: { key: string; score: number | null }[] }[] };
+  const inPods = { callCenterPodId: { in: scope.ids } };
   const [agents, sessions] = await Promise.all([
-    prisma.user.findMany({ where: { role: "SETTER", callCenterPodId: podId }, select: { id: true, firstName: true, lastName: true } }),
-    prisma.session.findMany({ where: { callCenterOrgId: pod.organizationId, kind: "PRACTICE", status: "SCORED", durationSeconds: { gte: 60 }, startedAt: { gte: range.from, lte: range.to }, evaluation: { isNot: null }, setter: { callCenterPodId: podId } }, include: MATRIX_INCLUDE }),
+    prisma.user.findMany({ where: { role: "SETTER", ...inPods }, select: { id: true, firstName: true, lastName: true } }),
+    prisma.session.findMany({ where: { callCenterOrgId: scope.orgId, kind: "PRACTICE", status: "SCORED", durationSeconds: { gte: 60 }, startedAt: { gte: range.from, lte: range.to }, evaluation: { isNot: null }, setter: inPods }, include: MATRIX_INCLUDE }),
   ]);
   return buildAgentMatrix(agents, sessions);
 }
@@ -393,14 +418,16 @@ export async function getCenterSkillMatrix(orgId: string, range: AnalyticsRange 
 /** Rich floor-manager overview — the pod analog of getOfficeOverview. Composes
  *  the pod rollup (pool, served offices, skill heatmap, sessions/week) with the
  *  windowed team rows (for team-at-a-glance, needs-a-nudge, and strong/gap). */
-export async function getFloorOverview(podId: string, range: AnalyticsRange = thisMonthRange()) {
-  const [base, team] = await Promise.all([getPodOverview(podId), getPodTeam(podId, range)]);
+export async function getFloorOverview(podIdOrIds: string | string[], range: AnalyticsRange = thisMonthRange()) {
+  const [base, team] = await Promise.all([getPodOverview(podIdOrIds), getPodTeam(podIdOrIds, range)]);
   if (!base) return null;
   const withSessions = team.filter((t) => t.sessions > 0);
   const teamAvg = withSessions.length ? mean(withSessions.map((t) => t.avg)) : 0;
   const ranked = [...base.heatmap].sort((a, b) => b.avg - a.avg);
   return {
     podName: base.name,
+    podCount: base.podCount,
+    orgId: base.orgId,
     pool: base.pool,
     offices: base.offices,
     heatmap: base.heatmap,
@@ -446,16 +473,20 @@ async function accountRows(officeIds: { id: string; podName?: string }[], statBy
   });
 }
 
-/** Read-only "Accounts" view for a floor manager: each practice the pod calls
- *  for, with its offer framing + the services agents train on + per-account
- *  stats. The served practice still OWNS its catalog — this is view-only. */
-export async function getPodAccounts(podId: string): Promise<PodAccount[]> {
+/** Read-only "Accounts" view for a floor manager: each practice their pod (or
+ *  pods) calls for, with its offer framing + the services agents train on +
+ *  per-account stats. The served practice still OWNS its catalog — this is
+ *  view-only. Across several pods each account is tagged with its pod. */
+export async function getPodAccounts(podIdOrIds: string | string[]): Promise<PodAccount[]> {
+  const scope = await resolvePods(podIdOrIds);
+  if (!scope) return [];
   const [offices, base] = await Promise.all([
-    prisma.office.findMany({ where: { servedByPodId: podId }, select: { id: true }, orderBy: { name: "asc" } }),
-    getPodOverview(podId),
+    prisma.office.findMany({ where: { servedByPodId: { in: scope.ids } }, select: { id: true, servedByPodId: true }, orderBy: { name: "asc" } }),
+    getPodOverview(scope.ids),
   ]);
   const statBy = new Map((base?.offices ?? []).map((o) => [o.id, o]));
-  return accountRows(offices, statBy);
+  const multi = scope.ids.length > 1;
+  return accountRows(offices.map((o) => ({ id: o.id, ...(multi ? { podName: scope.podName.get(o.servedByPodId ?? "") ?? "" } : {}) })), statBy);
 }
 
 /** Center-wide Accounts view (senior): every served practice across all pods,

@@ -4,8 +4,8 @@ import { getCallCenterManage } from "@/lib/callcenter-admin";
 import { Icon } from "@/components/ui/Icon";
 import { CallCenterManageClient } from "@/components/callcenter/CallCenterManageClient";
 
-// Senior-manager structure console: pods, invites (floor managers + agents),
-// served offices, and agent assignments.
+// Senior-manager structure console: pods, invites (senior managers, floor
+// managers, agents), served offices, and role changes.
 export default async function CallCenterManagePage() {
   const user = await requireRole("CALL_CENTER_ADMIN");
   if (!user.organizationId) {
@@ -28,7 +28,7 @@ export default async function CallCenterManagePage() {
         <div className="tb-right"><Link className="btn btn-ghost" href="/callcenter"><Icon name="arrow" size={14} style={{ transform: "rotate(180deg)" }} /> Overview</Link></div>
       </div>
       <div className="content">
-        <CallCenterManageClient data={data} />
+        <CallCenterManageClient data={data} meId={user.id} />
       </div>
     </>
   );

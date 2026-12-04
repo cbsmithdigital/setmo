@@ -9,13 +9,15 @@ import { withinLimits, tooMany, HOUR, DAY } from "@/lib/rate-limit";
 const Body = z.object({
   email: z.string().email(),
   name: z.string().max(120).optional(),
-  role: z.enum(["CALL_CENTER_MANAGER", "SETTER"]),
-  podId: z.string().min(1),
+  role: z.enum(["CALL_CENTER_ADMIN", "CALL_CENTER_MANAGER", "SETTER"]),
+  podId: z.string().min(1).optional(), // an agent's pod (or a floor manager's home pod)
+  podIds: z.array(z.string().min(1)).max(50).optional(), // a floor manager may run several pods
   officeIds: z.array(z.string()).optional(), // agents only
   orgId: z.string().optional(), // platform super-admin only
 });
 
-// POST /api/callcenter/members — senior manager invites a floor manager or agent
+// POST /api/callcenter/members — senior manager invites a senior manager, floor
+// manager or agent
 // (a platform super-admin may pass orgId to manage any center).
 export async function POST(req: Request) {
   const user = await getCurrentUser();
@@ -47,6 +49,7 @@ export async function POST(req: Request) {
     name: parsed.data.name,
     role: parsed.data.role,
     podId: parsed.data.podId,
+    podIds: parsed.data.podIds,
     officeIds: parsed.data.officeIds,
     inviterId: user.id,
     inviterName: personName(user.firstName, user.lastName) || "The SetMo team",

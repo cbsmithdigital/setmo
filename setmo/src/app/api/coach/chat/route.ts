@@ -6,6 +6,7 @@ import { getSessionResult } from "@/lib/queries";
 import { getOfficeCoachContext } from "@/lib/office";
 import { getGroupCoachContext, groupScope } from "@/lib/group";
 import { getCallCenterOverview, getPodOverview } from "@/lib/callcenter";
+import { managerPodIds } from "@/lib/callcenter-pods";
 import {
   coachChatSystem,
   coachGroundingFromCall,
@@ -112,7 +113,7 @@ export async function POST(req: Request) {
       }
     }
     if (isCallCenterRole(activeRole) && user.organizationId) {
-      return await callCenterChat(first, activeRole, user.organizationId, user.callCenterPodId ?? null, apiMessages);
+      return await callCenterChat(first, activeRole, user.organizationId, await managerPodIds(user), apiMessages);
     }
     if ((activeRole === "GROUP_ADMIN" || activeRole === "MULTI_PRACTICE_ADMIN") && user.organizationId) {
       const { officeIds } = await groupScope(user);
@@ -186,11 +187,11 @@ async function callCenterChat(
   first: string,
   activeRole: string,
   orgId: string,
-  podId: string | null,
+  podIds: string[], // every pod a floor manager runs (unused for a senior)
   apiMessages: { role: "user" | "assistant"; content: string }[]
 ) {
   const senior = activeRole === "CALL_CENTER_ADMIN";
-  const data = senior ? await getCallCenterOverview(orgId) : podId ? await getPodOverview(podId) : null;
+  const data = senior ? await getCallCenterOverview(orgId) : podIds.length ? await getPodOverview(podIds) : null;
   if (!data) return json({ reply: "Your call-center account isn't set up yet.", actions: [] });
 
   const system = callCenterCoachSystem(

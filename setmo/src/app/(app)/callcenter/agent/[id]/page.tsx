@@ -2,6 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireRole, getActiveRole } from "@/lib/auth";
 import { getAgentDetail } from "@/lib/callcenter";
+import { managerPodIds } from "@/lib/callcenter-pods";
+import { prisma } from "@/lib/db";
+import { AgentRoleControl, PromoteToFloorManager } from "@/components/callcenter/RoleEditor";
 import { Ring } from "@/components/ui/widgets";
 import { Icon } from "@/components/ui/Icon";
 import { relativeShort } from "@/lib/format";
@@ -13,12 +16,22 @@ export default async function AgentDetailPage({ params }: { params: Promise<{ id
   if (!a) notFound();
 
   // Ownership: senior sees any agent in their call center; a floor manager only
-  // agents in their own pod.
+  // agents in a pod they run.
   const senior = getActiveRole(user) === "CALL_CENTER_ADMIN";
-  const canView = senior ? a.orgId === user.organizationId : a.podId != null && a.podId === user.callCenterPodId;
+  const canView = senior ? a.orgId === user.organizationId : a.podId != null && (await managerPodIds(user)).includes(a.podId);
   if (!canView) notFound();
 
   const skills = [...a.skills].sort((x, y) => y.avg - x.avg);
+
+  // Role changes: a senior manager can make any change; a floor manager can make
+  // this agent (in a pod they run) a floor manager.
+  const [pods, offices, assigned] = senior
+    ? await Promise.all([
+        prisma.pod.findMany({ where: { organizationId: a.orgId }, orderBy: { createdAt: "asc" }, select: { id: true, name: true } }),
+        prisma.office.findMany({ where: { servedByPod: { organizationId: a.orgId } }, orderBy: { name: "asc" }, select: { id: true, name: true, servedByPodId: true } }),
+        prisma.agentOffice.findMany({ where: { userId: a.id }, select: { officeId: true } }),
+      ])
+    : [[], [], []];
 
   return (
     <>
@@ -33,6 +46,22 @@ export default async function AgentDetailPage({ params }: { params: Promise<{ id
       </div>
 
       <div className="content">
+        <div className="card card-pad rise" style={{ marginBottom: 18, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+          <div>
+            <div style={{ fontWeight: 600, fontSize: 14 }}>Phone agent · {a.podName}</div>
+            <div className="muted" style={{ fontSize: 12.5 }}>{senior ? "Promote them, or move them to another pod." : "Floor managers coach the agents in their pod."}</div>
+          </div>
+          {senior ? (
+            <AgentRoleControl
+              person={{ id: a.id, name: a.name, role: "SETTER", podIds: a.podId ? [a.podId] : [], officeIds: assigned.map((x) => x.officeId) }}
+              pods={pods}
+              offices={offices.map((o) => ({ id: o.id, name: o.name, podId: o.servedByPodId }))}
+            />
+          ) : (
+            <PromoteToFloorManager person={{ id: a.id, name: a.name }} podName={a.podName} />
+          )}
+        </div>
+
         <div className="grid g-2" style={{ gridTemplateColumns: ".8fr 1.2fr", marginBottom: 18 }}>
           {/* overall + skills */}
           <div className="card card-pad rise" style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 12 }}>

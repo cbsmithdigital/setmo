@@ -48,6 +48,7 @@ export default async function PlatformCallCenterDetailPage({ params }: { params:
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
             <Icon name="team" size={16} />
             <h3 style={{ fontSize: 17 }}>Users</h3>
+            <span className="muted" style={{ fontSize: 12.5 }}>· change roles in Team, below</span>
             <SendAllInvitesButton orgId={org.id} count={notSetUp} />
           </div>
           {people.length === 0 ? (

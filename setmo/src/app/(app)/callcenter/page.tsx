@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requireRole, getActiveRole } from "@/lib/auth";
 import { getCallCenterOverview, getFloorOverview, type CallCenterRollup } from "@/lib/callcenter";
+import { managerPodIds } from "@/lib/callcenter-pods";
 import { StatTile } from "@/components/ui/StatTile";
 import { Sparkline, Delta } from "@/components/ui/widgets";
 import { Icon } from "@/components/ui/Icon";
@@ -46,8 +47,10 @@ export default async function CallCenterHome() {
 
   // Floor manager → office-parity pod dashboard.
   if (!senior) {
-    if (!user.callCenterPodId) return <NotLinked scope="pod" />;
-    const d = await getFloorOverview(user.callCenterPodId);
+    // Every pod they run (a floor manager may have more than one).
+    const pods = await managerPodIds(user);
+    if (!pods.length) return <NotLinked scope="pod" />;
+    const d = await getFloorOverview(pods);
     if (!d) return <NotLinked scope="pod" />;
     return <FloorHome d={d} />;
   }
@@ -67,7 +70,7 @@ function FloorHome({ d }: { d: NonNullable<Awaited<ReturnType<typeof getFloorOve
       <div className="topbar">
         <div className="tb-greet">
           <h1>{d.podName}</h1>
-          <p>Floor manager · your pod&apos;s agents and the practices they call for.</p>
+          <p>Floor manager · your {d.podCount > 1 ? "pods'" : "pod's"} agents and the practices they call for.</p>
         </div>
         <div className="tb-right" style={{ display: "flex", alignItems: "center", gap: 10 }}>
           <span className="chip" title="Pooled practice balance (managed by your senior manager)">

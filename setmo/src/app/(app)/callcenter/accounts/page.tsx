@@ -1,5 +1,6 @@
 import { requireRole, getActiveRole } from "@/lib/auth";
 import { getPodAccounts, getCenterAccounts } from "@/lib/callcenter";
+import { managerPodIds } from "@/lib/callcenter-pods";
 import { Icon } from "@/components/ui/Icon";
 
 function scoreChip(v: number) {
@@ -23,7 +24,8 @@ function Detail({ label, value }: { label: string; value: string }) {
 export default async function CallCenterAccountsPage() {
   const user = await requireRole("CALL_CENTER_MANAGER", "CALL_CENTER_ADMIN");
   const senior = getActiveRole(user) === "CALL_CENTER_ADMIN";
-  const scopeId = senior ? user.organizationId : user.callCenterPodId;
+  const pods = senior ? [] : await managerPodIds(user);
+  const scopeId = senior ? user.organizationId : pods[0] ?? null;
 
   if (!scopeId) {
     return (
@@ -34,7 +36,7 @@ export default async function CallCenterAccountsPage() {
     );
   }
 
-  const accounts = senior ? await getCenterAccounts(scopeId) : await getPodAccounts(scopeId);
+  const accounts = senior ? await getCenterAccounts(scopeId) : await getPodAccounts(pods);
 
   return (
     <>

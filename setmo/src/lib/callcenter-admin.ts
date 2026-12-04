@@ -5,6 +5,7 @@ import { confirmLink } from "@/lib/invites";
 import { seedOfficeServices, defaultOfferFraming } from "@/lib/office-services";
 import { fullName } from "@/lib/format";
 import type { Role } from "@/generated/prisma/client";
+import { heldPodIds, podsLabel, CALL_CENTER_MEMBERSHIPS } from "@/lib/callcenter-pods";
 
 // Onboarding + structure management for the call-center tenant. Super-admin
 // creates a call center; the senior admin builds it out (pods, managers, agents,
@@ -26,7 +27,7 @@ async function inviteMember(opts: {
   inviterName: string;
   contextName: string;
   origin: string;
-}): Promise<{ ok: boolean; previewLink?: string }> {
+}): Promise<{ ok: boolean; previewLink?: string; userId?: string }> {
   const admin = getAdminClient();
   const redirectTo = `${opts.origin}/auth/confirm?next=/invite`;
   const { data, error } = await admin.auth.admin.generateLink({ type: "invite", email: opts.email.trim().toLowerCase(), options: { redirectTo } });
@@ -51,9 +52,9 @@ async function inviteMember(opts: {
   }
 
   const link = confirmLink(opts.origin, data.properties?.hashed_token, "invite", "/invite");
-  if (!link) return { ok: true };
+  if (!link) return { ok: true, userId };
   const sent = isEmailConfigured() ? await sendInviteEmail({ to: opts.email, link, officeName: opts.contextName, inviterName: opts.inviterName }).catch(() => false) : false;
-  return { ok: true, previewLink: sent ? undefined : link };
+  return { ok: true, previewLink: sent ? undefined : link, userId };
 }
 
 /** Super-admin: create a new call center + its first pod + invite the senior admin. */
@@ -69,21 +70,36 @@ export async function createCallCenter(opts: { name: string; adminEmail: string;
   return { orgId: org.id, podId: pod.id, previewLink: invite.previewLink };
 }
 
-/** Senior admin: invite a floor manager or an agent. */
+/** Senior admin: invite a senior manager (the whole center), a floor manager
+ *  (one or more pods; the first is their home pod) or an agent (one pod plus the
+ *  practices they call for). */
 export async function inviteCallCenterMember(opts: {
-  orgId: string; email: string; name?: string; role: "CALL_CENTER_MANAGER" | "SETTER"; podId: string; officeIds?: string[];
+  orgId: string; email: string; name?: string; role: InviteRole; podId?: string; podIds?: string[]; officeIds?: string[];
   inviterId: string; inviterName: string; origin: string;
 }) {
-  const pod = await prisma.pod.findFirst({ where: { id: opts.podId, organizationId: opts.orgId }, select: { id: true } });
-  if (!pod) return { ok: false as const, error: "Pod not found in this call center" };
+  const asked = opts.role === "CALL_CENTER_ADMIN"
+    ? []
+    : [...new Set([...(opts.podId ? [opts.podId] : []), ...(opts.role === "CALL_CENTER_MANAGER" ? opts.podIds ?? [] : [])])];
+  if (opts.role !== "CALL_CENTER_ADMIN" && !asked.length) return { ok: false as const, error: "Pick a pod" };
+  const found = asked.length ? await prisma.pod.findMany({ where: { id: { in: asked }, organizationId: opts.orgId }, select: { id: true } }) : [];
+  if (found.length !== asked.length) return { ok: false as const, error: "Pod not found in this call center" };
   const org = await prisma.organization.findUnique({ where: { id: opts.orgId }, select: { name: true } });
   const [firstName, ...rest] = (opts.name ?? "").trim().split(/\s+/);
   const res = await inviteMember({
     email: opts.email, firstName: firstName || undefined, lastName: rest.join(" ") || undefined,
-    role: opts.role, orgId: opts.orgId, podId: opts.podId, officeIds: opts.officeIds,
+    role: opts.role, orgId: opts.orgId, podId: asked[0] ?? null, officeIds: opts.officeIds,
     inviterId: opts.inviterId, inviterName: opts.inviterName, contextName: org?.name ?? "your call center", origin: opts.origin,
   });
-  return res.ok ? { ok: true as const, previewLink: res.previewLink } : { ok: false as const, error: "Couldn't send the invite" };
+  if (!res.ok) return { ok: false as const, error: "Couldn't send the invite" };
+  // A floor manager's extra pods are POD memberships (lib/callcenter-pods);
+  // anyone else keeps none.
+  if (res.userId) {
+    await prisma.membership.deleteMany({ where: { userId: res.userId, ...CALL_CENTER_MEMBERSHIPS } });
+    if (opts.role === "CALL_CENTER_MANAGER" && asked.length > 1) {
+      await prisma.membership.createMany({ data: asked.slice(1).map((podId) => ({ userId: res.userId!, role: "CALL_CENTER_MANAGER" as const, scopeType: "POD" as const, scopeId: podId })) });
+    }
+  }
+  return { ok: true as const, previewLink: res.previewLink };
 }
 
 /** Resolve which call center an API actor may manage: a call-center senior
@@ -135,11 +151,23 @@ export async function getCallCenterManage(orgId: string) {
   const [org, pods, users, offices] = await Promise.all([
     prisma.organization.findUnique({ where: { id: orgId }, select: { name: true } }),
     prisma.pod.findMany({ where: { organizationId: orgId }, orderBy: { createdAt: "asc" }, select: { id: true, name: true } }),
-    prisma.user.findMany({ where: { organizationId: orgId, role: { in: ["CALL_CENTER_ADMIN", "CALL_CENTER_MANAGER", "SETTER"] } }, select: { id: true, firstName: true, lastName: true, email: true, role: true, status: true, callCenterPodId: true, agentOffices: { select: { officeId: true } } }, orderBy: [{ role: "asc" }, { createdAt: "asc" }] }),
+    prisma.user.findMany({
+      where: { organizationId: orgId, role: { in: ["CALL_CENTER_ADMIN", "CALL_CENTER_MANAGER", "SETTER"] } },
+      select: {
+        id: true, firstName: true, lastName: true, email: true, role: true, status: true, callCenterPodId: true,
+        agentOffices: { select: { officeId: true } },
+        memberships: { where: { scopeType: "POD" }, select: { role: true, scopeType: true, scopeId: true } },
+      },
+      orderBy: [{ role: "asc" }, { createdAt: "asc" }],
+    }),
     prisma.office.findMany({ where: { servedByPod: { organizationId: orgId } }, orderBy: { name: "asc" }, select: { id: true, name: true, city: true, servedByPodId: true } }),
   ]);
   const podName = new Map(pods.map((p) => [p.id, p.name]));
-  const managers = users.filter((u) => u.role !== "SETTER").map((u) => ({ id: u.id, name: fullName(u.firstName, u.lastName), email: u.email, role: u.role as Role, status: u.status as string, podName: u.callCenterPodId ? podName.get(u.callCenterPodId) ?? "" : "" }));
+  // A floor manager may run several pods (home pod first).
+  const managers = users.filter((u) => u.role !== "SETTER").map((u) => {
+    const podIds = heldPodIds(u).filter((id) => podName.has(id));
+    return { id: u.id, name: fullName(u.firstName, u.lastName), email: u.email, role: u.role as Role, status: u.status as string, podIds, officeIds: u.agentOffices.map((a) => a.officeId), podName: podsLabel(podIds.map((id) => podName.get(id) ?? "")) };
+  });
   const agents = users.filter((u) => u.role === "SETTER").map((u) => ({ id: u.id, name: fullName(u.firstName, u.lastName), email: u.email, status: u.status as string, podId: u.callCenterPodId, podName: u.callCenterPodId ? podName.get(u.callCenterPodId) ?? "" : "", officeIds: u.agentOffices.map((a) => a.officeId) }));
   return {
     name: org?.name ?? "Call center",

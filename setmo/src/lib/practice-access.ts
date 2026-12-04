@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { canStartCallCenter, practiceBlockedMessage } from "@/lib/usage";
 import { canStartPartnerCall } from "@/lib/partner-wallet";
+import { heldPodIds } from "@/lib/callcenter-pods";
 import type { PartnerMode, ServiceKey } from "@/generated/prisma/client";
 
 // Who may start a practice call, for which office, on which call type — shared
@@ -8,17 +9,18 @@ import type { PartnerMode, ServiceKey } from "@/generated/prisma/client";
 // what starting the call in the first place required.
 
 /** A call-center user may only call for offices they're assigned (an agent),
- *  their pod serves (a floor manager), or the call center serves (a senior). */
+ *  a pod they run serves (a floor manager), or the call center serves (a senior). */
 export async function callCenterOfficeInScope(
-  user: { id: string; role: string; callCenterPodId: string | null },
+  user: { id: string; role: string; callCenterPodId: string | null; memberships?: { role: string; scopeType: string; scopeId: string | null }[] },
   orgId: string,
   officeId: string
 ): Promise<boolean> {
   if (user.role === "SETTER") {
     return Boolean(await prisma.agentOffice.findUnique({ where: { userId_officeId: { userId: user.id, officeId } } }));
   }
-  if (user.callCenterPodId) {
-    return Boolean(await prisma.office.findFirst({ where: { id: officeId, servedByPodId: user.callCenterPodId }, select: { id: true } }));
+  const pods = heldPodIds(user);
+  if (pods.length) {
+    return Boolean(await prisma.office.findFirst({ where: { id: officeId, servedByPodId: { in: pods }, servedByPod: { organizationId: orgId } }, select: { id: true } }));
   }
   return Boolean(await prisma.office.findFirst({ where: { id: officeId, servedByPod: { organizationId: orgId } }, select: { id: true } }));
 }

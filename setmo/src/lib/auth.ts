@@ -85,11 +85,14 @@ async function loadCurrentUser() {
 
 /** An office hat (setter / office admin) counts only in the office it was given
  *  for, a group-admin hat only in its group. Other roles (multi-practice admin,
- *  partner, platform) carry their own scoping. */
+ *  partner, platform) carry their own scoping. A POD membership is never a hat:
+ *  it only records an extra pod a floor manager runs (lib/callcenter-pods), so
+ *  one left behind after a role change can't hand anyone a role. */
 function membershipInScope(
   m: { role: Role; scopeType: string; scopeId: string | null },
   user: { officeId: string | null; organizationId: string | null }
 ): boolean {
+  if (m.scopeType === "POD") return false;
   if (!m.scopeId) return true;
   if (m.role === "SETTER" || m.role === "OFFICE_ADMIN") return m.scopeType !== "OFFICE" || m.scopeId === user.officeId;
   if (m.role === "GROUP_ADMIN") return m.scopeType !== "GROUP" || m.scopeId === user.organizationId;

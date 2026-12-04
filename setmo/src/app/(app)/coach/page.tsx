@@ -4,6 +4,7 @@ import { getSessionResult } from "@/lib/queries";
 import { getOfficeOverview } from "@/lib/office";
 import { getGroupOverview, groupScope } from "@/lib/group";
 import { getCallCenterOverview, getPodOverview } from "@/lib/callcenter";
+import { managerPodIds } from "@/lib/callcenter-pods";
 import { getOrgCoachBalance } from "@/lib/usage";
 import { CoachWorkspace } from "@/components/coach/CoachWorkspace";
 
@@ -66,9 +67,10 @@ export default async function CoachPage({
   // Call-center manager → agent-development coach (chat, agent-centric).
   if (isCallCenterRole(activeRole) && user.organizationId) {
     const senior = activeRole === "CALL_CENTER_ADMIN";
-    const data = senior ? await getCallCenterOverview(user.organizationId) : user.callCenterPodId ? await getPodOverview(user.callCenterPodId) : null;
+    const pods = senior ? [] : await managerPodIds(user);
+    const data = senior ? await getCallCenterOverview(user.organizationId) : pods.length ? await getPodOverview(pods) : null;
     const attn = data?.attention.slice(0, 2) ?? [];
-    const welcome = `Hey ${first} 👋 I'm Setty, your coaching copilot. ${senior ? "Across your call center" : "In your pod"}, agents are averaging ${data?.ccAvg.toFixed(1) ?? "—"}/5${
+    const welcome = `Hey ${first} 👋 I'm Setty, your coaching copilot. ${senior ? "Across your call center" : pods.length > 1 ? "Across your pods" : "In your pod"}, agents are averaging ${data?.ccAvg.toFixed(1) ?? "—"}/5${
       attn.length ? `, and ${attn.join(" & ")} could use a nudge` : ""
     }. Want me to show where to coach this week?`;
     return (

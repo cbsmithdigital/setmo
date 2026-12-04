@@ -330,7 +330,7 @@ export type LiveCallRow = {
   booked: boolean;
 };
 
-export async function getLiveCalls(where: { officeIds?: string[]; callCenterOrgId?: string; podId?: string }, take = 50): Promise<LiveCallRow[]> {
+export async function getLiveCalls(where: { officeIds?: string[]; callCenterOrgId?: string; podIds?: string[] }, take = 50): Promise<LiveCallRow[]> {
   const sessions = await prisma.session.findMany({
     where: {
       kind: "LIVE",
@@ -338,7 +338,7 @@ export async function getLiveCalls(where: { officeIds?: string[]; callCenterOrgI
       evaluation: { isNot: null },
       ...(where.officeIds ? { officeId: { in: where.officeIds } } : {}),
       ...(where.callCenterOrgId ? { callCenterOrgId: where.callCenterOrgId } : {}),
-      ...(where.podId ? { setter: { callCenterPodId: where.podId } } : {}),
+      ...(where.podIds ? { setter: { callCenterPodId: { in: where.podIds } } } : {}),
     },
     orderBy: { startedAt: "desc" },
     take,

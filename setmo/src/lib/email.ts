@@ -131,6 +131,34 @@ export async function sendAccountReadyEmail(opts: {
   );
 }
 
+/** A call-center person's role changed (lib/callcenter-roles): their new role and
+ *  what it lets them do. Sent only to people who have joined. */
+export async function sendRoleChangedEmail(opts: {
+  to: string;
+  firstName?: string | null;
+  centerName: string;
+  roleLabel: string;
+  what: string; // one or two sentences: what the new role lets them do
+  changedBy: string;
+  link: string;
+}): Promise<boolean> {
+  return send(
+    {
+      to: opts.to,
+      subject: `You're now a ${opts.roleLabel.toLowerCase()} in ${opts.centerName} on SetMo`,
+      html: wrap(`
+        <h2 style="color:#7c3aed">Your role in ${esc(opts.centerName)} changed</h2>
+        ${opts.firstName ? `<p>Hi ${esc(opts.firstName)},</p>` : ""}
+        <p>${esc(opts.changedBy)} made you a <strong>${esc(opts.roleLabel.toLowerCase())}</strong> in ${esc(opts.centerName)} on SetMo.</p>
+        <p>${esc(opts.what)}</p>
+        <p>Your practice calls, scores and progress stay with you.</p>
+        <p style="margin:28px 0">${button(opts.link, "Open SetMo")}</p>
+      `),
+    },
+    "callcenter-role",
+  );
+}
+
 /** A free trial ends in a few days, or has ended (lib/trials, nudges cron). */
 export async function sendTrialNoticeEmail(opts: { to: string[]; accountName: string; endsAt: Date; ended: boolean; group: boolean; link: string }): Promise<number> {
   if (opts.to.length === 0) return 0;

@@ -5,6 +5,7 @@ import { getSessionResult } from "@/lib/queries";
 import { getOfficeCoachContext } from "@/lib/office";
 import { getGroupCoachContext, groupScope } from "@/lib/group";
 import { getCallCenterOverview, getPodOverview } from "@/lib/callcenter";
+import { managerPodIds } from "@/lib/callcenter-pods";
 import { practiceBlockedMessage, canStartGroupCoach, canStartCallCenter, callCenterOrgForAgent } from "@/lib/usage";
 import { coachAgentId, managerCoachAgentId, groupCoachAgentId, getSignedCall, isElevenLabsConfigured } from "@/lib/elevenlabs";
 import {
@@ -52,7 +53,7 @@ export async function POST(req: Request) {
   // grounded in the pod (floor) or whole center (senior), metered on the pool.
   // Checked before the office guard because a senior manager has no officeId.
   if (isCallCenterRole(activeRole) && user.organizationId) {
-    return callCenterVoiceConnect(user.id, user.organizationId, user.callCenterPodId ?? null, activeRole, first);
+    return callCenterVoiceConnect(user.id, user.organizationId, await managerPodIds(user), activeRole, first);
   }
 
   // Group/DSO leader OR a Multi Practice Admin (a curated subset) → the portfolio
@@ -321,7 +322,7 @@ async function managerVoiceConnect(userId: string, officeId: string, first: stri
 // COACH session carries callCenterOrgId (drawn down by the post-call webhook).
 // Session.officeId is required, so we borrow one of the served offices as the FK
 // (metering rides on callCenterOrgId, not this office). Reuses the manager agent.
-async function callCenterVoiceConnect(userId: string, orgId: string, podId: string | null, activeRole: string, first: string) {
+async function callCenterVoiceConnect(userId: string, orgId: string, podIds: string[], activeRole: string, first: string) {
   const senior = activeRole === "CALL_CENTER_ADMIN";
 
   const allowance = await canStartCallCenter(orgId);
@@ -329,7 +330,7 @@ async function callCenterVoiceConnect(userId: string, orgId: string, podId: stri
     return error("Your call center's practice balance is used up. Add a card and top up to keep coaching.", 402);
   }
 
-  const data = senior ? await getCallCenterOverview(orgId) : podId ? await getPodOverview(podId) : null;
+  const data = senior ? await getCallCenterOverview(orgId) : podIds.length ? await getPodOverview(podIds) : null;
   if (!data) return error("Your call-center account isn't set up yet — ask your senior manager.", 400);
 
   const officeId = data.offices[0]?.id ?? null;

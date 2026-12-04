@@ -2,6 +2,7 @@ import Link from "next/link";
 import { requireRole, getActiveRole } from "@/lib/auth";
 import { resolveAnalyticsRange } from "@/lib/queries";
 import { getPodTeam, getPodSkillMatrix, getCenterTeam, getCenterSkillMatrix } from "@/lib/callcenter";
+import { managerPodIds } from "@/lib/callcenter-pods";
 import { TeamTable } from "@/components/office/TeamTable";
 import { ProgressControls } from "@/components/progress/ProgressControls";
 import { SkillMatrix } from "@/components/office/SkillMatrix";
@@ -28,7 +29,8 @@ export default async function CallCenterTeamPage({
   const { key, range, label } = resolveAnalyticsRange(sp);
   const senior = getActiveRole(user) === "CALL_CENTER_ADMIN";
 
-  const scopeId = senior ? user.organizationId : user.callCenterPodId;
+  const pods = senior ? [] : await managerPodIds(user);
+  const scopeId = senior ? user.organizationId : pods[0] ?? null;
   if (!scopeId) {
     return (
       <>
@@ -40,7 +42,7 @@ export default async function CallCenterTeamPage({
 
   const [team, matrix] = senior
     ? await Promise.all([getCenterTeam(scopeId, range), getCenterSkillMatrix(scopeId, range)])
-    : await Promise.all([getPodTeam(scopeId, range), getPodSkillMatrix(scopeId, range)]);
+    : await Promise.all([getPodTeam(pods, range), getPodSkillMatrix(pods, range)]);
 
   return (
     <>
@@ -66,7 +68,7 @@ export default async function CallCenterTeamPage({
             <h3 style={{ fontSize: 18 }}>Skill heatmap by agent</h3>
           </div>
           <p className="muted" style={{ fontSize: 12.5, marginBottom: 14 }}>
-            Averaged across this period. A warm column flags a skill {senior ? "the whole center" : "the whole pod"} needs; a warm row is one agent to coach.
+            Averaged across this period. A warm column flags a skill {senior ? "the whole center" : pods.length > 1 ? "your pods" : "the whole pod"} needs; a warm row is one agent to coach.
           </p>
           <SkillMatrix skills={matrix.skills} rows={matrix.rows} rowLabel="Agent" hrefBase="/callcenter/agent" />
         </div>

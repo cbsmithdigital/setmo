@@ -10,6 +10,7 @@ import { leadChoiceOptions } from "@/lib/lead-choice";
 import { leadRevealFromSeed } from "@/lib/realism/lead-card";
 import { leadInPlay } from "@/lib/session-lead";
 import type { ServiceKey } from "@/generated/prisma/client";
+import { heldPodIds } from "@/lib/callcenter-pods";
 
 // ---------- allowance pool ----------
 // Minute balance for a location (purchased − used, rolling). Field names kept
@@ -801,7 +802,15 @@ export async function getSavedRecordings(user: { id: string; role: string; activ
 }
 
 // ---------- session result ----------
-type ResultViewer = { id: string; role: string; activeRole?: string; officeId: string | null; organizationId?: string | null; callCenterPodId?: string | null };
+type ResultViewer = {
+  id: string;
+  role: string;
+  activeRole?: string;
+  officeId: string | null;
+  organizationId?: string | null;
+  callCenterPodId?: string | null;
+  memberships?: { role: string; scopeType: string; scopeId: string | null }[]; // a floor manager's extra pods
+};
 
 export async function getSessionResult(sessionId: string, viewer: ResultViewer, opts: { hydrateAudio?: boolean } = {}) {
   const session = await prisma.session.findUnique({
@@ -825,13 +834,14 @@ export async function getSessionResult(sessionId: string, viewer: ResultViewer, 
     role === "GROUP_ADMIN" && viewer.organizationId && session.office?.organizationId === viewer.organizationId
   );
   // A call-center senior manager can view any of the call center's agent calls; a
-  // floor manager only their own pod's agents.
+  // floor manager only the agents in a pod they run.
+  const setterPod = session.setter?.callCenterPodId ?? null;
   const isCallCenterView = Boolean(
     session.callCenterOrgId &&
     viewer.organizationId &&
     viewer.organizationId === session.callCenterOrgId &&
     (role === "CALL_CENTER_ADMIN" ||
-      (role === "CALL_CENTER_MANAGER" && viewer.callCenterPodId != null && viewer.callCenterPodId === session.setter?.callCenterPodId))
+      (role === "CALL_CENTER_MANAGER" && setterPod != null && heldPodIds({ role: viewer.role, callCenterPodId: viewer.callCenterPodId ?? null, memberships: viewer.memberships }).includes(setterPod)))
   );
   // A Multi Practice Admin may view calls for any office in their assigned set —
   // membership PLUS the office still belonging to their org (fail-closed, matching

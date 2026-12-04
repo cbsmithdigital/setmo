@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { getCurrentUser, getActiveRole } from "@/lib/auth";
+import { heldPodIds } from "@/lib/callcenter-pods";
 import { downloadRecording, ensureRecording } from "@/lib/storage";
 import { error } from "@/lib/api";
 
@@ -23,13 +24,15 @@ export async function GET(
   const isPlatform = getActiveRole(user) === "PLATFORM_ADMIN";
   // Group leaders may play any call in their organization's offices.
   const isGroup = Boolean(getActiveRole(user) === "GROUP_ADMIN" && user.organizationId && session.office?.organizationId === user.organizationId);
-  // Call-center managers: senior = any of the center's agent calls; floor = pod only.
+  // Call-center managers: senior = any of the center's agent calls; floor = the
+  // pods they run only.
+  const setterPod = session.setter?.callCenterPodId ?? null;
   const isCallCenter = Boolean(
     session.callCenterOrgId &&
     user.organizationId &&
     user.organizationId === session.callCenterOrgId &&
     (getActiveRole(user) === "CALL_CENTER_ADMIN" ||
-      (getActiveRole(user) === "CALL_CENTER_MANAGER" && user.callCenterPodId != null && user.callCenterPodId === session.setter?.callCenterPodId))
+      (getActiveRole(user) === "CALL_CENTER_MANAGER" && setterPod != null && heldPodIds(user).includes(setterPod)))
   );
   // A Multi Practice Admin may play calls for any office in their assigned set —
   // membership PLUS an org check (fail-closed, matching mpaOfficeIds).

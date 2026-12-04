@@ -1,5 +1,6 @@
 import { requireRole, getActiveRole } from "@/lib/auth";
 import { getLiveCalls } from "@/lib/ghl";
+import { managerPodIds } from "@/lib/callcenter-pods";
 import { LiveCallsList } from "@/components/LiveCallsList";
 import { Icon } from "@/components/ui/Icon";
 
@@ -12,9 +13,10 @@ export default async function CallCenterLiveCallsPage() {
 
   // Floor scope carries BOTH pod + org so the list matches the results-page ACL
   // exactly (which requires session.callCenterOrgId === viewer.organizationId).
+  const pods = senior ? [] : await managerPodIds(user);
   const scope = senior
     ? user.organizationId ? { callCenterOrgId: user.organizationId } : null
-    : user.callCenterPodId && user.organizationId ? { podId: user.callCenterPodId, callCenterOrgId: user.organizationId } : null;
+    : pods.length && user.organizationId ? { podIds: pods, callCenterOrgId: user.organizationId } : null;
 
   if (!scope) {
     return (

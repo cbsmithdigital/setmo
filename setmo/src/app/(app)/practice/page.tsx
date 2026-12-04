@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requireUser, getActiveRole } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { managerPodIds } from "@/lib/callcenter-pods";
 import { getServiceOptions, getAllowance } from "@/lib/queries";
 import { getCallCenterBalance, callCenterOrgForAgent, practiceBlockedMessage } from "@/lib/usage";
 import { ServicePicker } from "@/components/ServicePicker";
@@ -21,7 +22,8 @@ export default async function PracticePage() {
       const assignments = await prisma.agentOffice.findMany({ where: { userId: user.id }, select: { office: { select: { id: true, name: true } } }, orderBy: { office: { name: "asc" } } });
       offices = assignments.map((a) => a.office);
     } else if (user.callCenterPodId) {
-      offices = await prisma.office.findMany({ where: { servedByPodId: user.callCenterPodId }, select: { id: true, name: true }, orderBy: { name: "asc" } });
+      // A floor manager: the practices of every pod they run.
+      offices = await prisma.office.findMany({ where: { servedByPodId: { in: await managerPodIds(user) } }, select: { id: true, name: true }, orderBy: { name: "asc" } });
     } else if (orgId) {
       offices = await prisma.office.findMany({ where: { servedByPod: { organizationId: orgId } }, select: { id: true, name: true }, orderBy: { name: "asc" } });
     }
