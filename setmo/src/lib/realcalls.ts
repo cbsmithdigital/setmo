@@ -3,8 +3,9 @@
 //  - sends them, with the roster, to the box (signed; credential hashes only),
 //  - issues viewer passes so a signed-in manager's or staff member's browser can
 //    load real calls straight from the box (two-step sign-in required),
-//  - receives staff-level numbers from the box (no call words, outcomes, call
-//    types or times).
+//  - receives staff-level numbers from the box: per day and staff member, graded
+//    calls and score sums for the skills every call type shares (no call words,
+//    ids, outcomes, call types or times). See realcalls-numbers.ts.
 // Patient data never passes through SetMo's servers.
 import { z } from "zod";
 import { prisma } from "@/lib/db";
@@ -12,6 +13,8 @@ import { createClient } from "@/lib/supabase/server";
 import { getActiveRole, type SessionUser } from "@/lib/auth";
 import { mpaOfficeIds } from "@/lib/group";
 import { newApiKey, newSecret, signedHeaders, signViewerPass, verifySigned } from "@/lib/realcalls-crypto";
+import { planStatChanges, readNumbersMessage, scopeRows } from "@/lib/realcalls-numbers";
+import { REAL_SKILLS, refreshRealCallRecommendations } from "@/lib/realcalls-stats";
 import type { ServiceKey } from "@/generated/prisma/client";
 
 export const ALL_SERVICES: ServiceKey[] = ["IMPLANT", "DENTURE", "COSMETIC", "ORTHO", "WISDOM", "GENERAL"];
@@ -209,12 +212,11 @@ export async function issueViewerPass(user: NonNullable<SessionUser>): Promise<P
   };
 }
 
-const NumbersBody = z.object({
-  customerId: z.string().min(1),
-  staff: z.array(z.object({ officeId: z.string().nullable(), staffUserId: z.string().nullable(), graded: z.number().int().min(1), overall: z.number(), skills: z.record(z.string(), z.number()) })).max(5000),
-});
+const dayDate = (day: string) => new Date(`${day}T00:00:00.000Z`);
 
-/** The box's hourly staff-level numbers. Only offices and people in that account are kept. */
+/** The box's staff numbers (hourly; each message replaces its days). Only the
+ *  account's offices and people are kept. Training recommendations are refreshed
+ *  for the people whose numbers changed. */
 export async function recordNumbers(req: Request): Promise<{ status: number; body: Record<string, unknown> }> {
   const c = realCallsConfig();
   if (!c.numbersSecret) return { status: 503, body: { error: "Not connected" } };
@@ -222,21 +224,79 @@ export async function recordNumbers(req: Request): Promise<{ status: number; bod
   if (!verifySigned(c.numbersSecret, req.headers.get("x-setmo-timestamp"), req.headers.get("x-setmo-signature"), "POST", new URL(req.url).pathname, raw)) {
     return { status: 401, body: { error: "Bad or expired signature" } };
   }
-  let parsed;
+  let json: unknown;
   try {
-    parsed = NumbersBody.safeParse(JSON.parse(raw));
+    json = JSON.parse(raw);
   } catch {
     return { status: 400, body: { error: "Invalid JSON" } };
   }
-  if (!parsed.success) return { status: 422, body: { error: "Check the fields" } };
-  const scope = await accountOffices(parsed.data.customerId);
+  const msg = readNumbersMessage(json);
+  if (!msg) return { status: 422, body: { error: "Check the fields" } };
+
+  const scope = await accountOffices(msg.customerId);
   const officeIds = new Set(scope.offices.map((o) => o.id));
   const people = new Set((await prisma.user.findMany({ where: { officeId: { in: [...officeIds] } }, select: { id: true } })).map((u) => u.id));
-  const rows = parsed.data.staff
-    .filter((s) => (s.officeId == null || officeIds.has(s.officeId)) && (s.staffUserId == null || people.has(s.staffUserId)))
-    .map((s) => ({ accountId: parsed.data.customerId, officeId: s.officeId, staffUserId: s.staffUserId, graded: s.graded, overall: Math.max(1, Math.min(5, s.overall)), skills: s.skills }));
-  if (rows.length) await prisma.realCallStaffStat.createMany({ data: rows });
-  return { status: 200, body: { ok: true, kept: rows.length } };
+  const rows = scopeRows(msg.rows, { officeIds, people, skills: REAL_SKILLS });
+  const stored = await prisma.realCallStaffStat.findMany({ where: { accountId: msg.customerId, day: { gte: dayDate(msg.from), lte: dayDate(msg.to) } } });
+  const plan = planStatChanges(
+    stored.map((r) => ({ id: r.id, day: r.day.toISOString().slice(0, 10), officeId: r.officeId, staffUserId: r.staffUserId, graded: r.graded, overallSum: r.overallSum, skillSums: (r.skillSums ?? {}) as Record<string, number> })),
+    rows,
+  );
+  const changes = plan.create.length + plan.update.length + plan.remove.length;
+  if (changes) {
+    await prisma.$transaction([
+      prisma.realCallStaffStat.deleteMany({ where: { id: { in: plan.remove } } }),
+      ...plan.update.map((u) => prisma.realCallStaffStat.update({ where: { id: u.id }, data: { graded: u.row.graded, overallSum: u.row.overallSum, skillSums: u.row.skillSums } })),
+      prisma.realCallStaffStat.createMany({
+        data: plan.create.map((r) => ({ accountId: msg.customerId, day: dayDate(r.day), officeId: r.officeId, staffUserId: r.staffUserId, graded: r.graded, overallSum: r.overallSum, skillSums: r.skillSums })),
+      }),
+    ]);
+    const removed = new Set(plan.remove);
+    const touched = new Set<string>();
+    for (const r of [...plan.create, ...plan.update.map((u) => u.row)]) if (r.staffUserId) touched.add(r.staffUserId);
+    for (const r of stored) if (removed.has(r.id) && r.staffUserId) touched.add(r.staffUserId);
+    // The numbers are stored either way; these run again with the next change.
+    await refreshRealCallRecommendations([...touched]).catch((e) => console.error("[realcalls] recommendations failed:", (e as { name?: string })?.name ?? "Error"));
+    await checkRealCallCap(msg.customerId).catch((e) => console.error("[realcalls] cap check failed:", (e as { name?: string })?.name ?? "Error"));
+  }
+  return { status: 200, body: { ok: true, rows: rows.length, created: plan.create.length, updated: plan.update.length, removed: plan.remove.length } };
+}
+
+const CAP_WARN = 0.8;
+
+/** The monthly limit's emails: at 80% of it and when it's reached, once each a
+ *  month (claimed in one conditional update, so two messages arriving together
+ *  send one email). Counted from the box's numbers: graded calls on days this
+ *  month (UTC), as the box counts its cap. */
+export async function checkRealCallCap(accountId: string, now = new Date()): Promise<void> {
+  const acc = await prisma.realCallAccount.findUnique({ where: { accountId }, select: { enabled: true, monthlyCap: true, capAlertMonth: true, capAlertStage: true } });
+  if (!acc?.enabled || !acc.monthlyCap) return;
+  const month = now.toISOString().slice(0, 7);
+  const sum = await prisma.realCallStaffStat.aggregate({ where: { accountId, day: { gte: new Date(`${month}-01T00:00:00.000Z`) } }, _sum: { graded: true } });
+  const graded = sum._sum.graded ?? 0;
+  const level = graded >= acc.monthlyCap ? 100 : graded >= acc.monthlyCap * CAP_WARN ? 80 : 0;
+  if (!level || (acc.capAlertMonth === month && acc.capAlertStage >= level)) return;
+  const claim = await prisma.realCallAccount.updateMany({
+    where: { accountId, OR: [{ capAlertMonth: null }, { capAlertMonth: { not: month } }, { capAlertStage: { lt: level } }] },
+    data: { capAlertMonth: month, capAlertStage: level },
+  });
+  if (claim.count !== 1) return;
+
+  const [{ sendBillingAlert, sendRealCallCapEmail }, { officeAdmins }] = await Promise.all([import("@/lib/email"), import("@/lib/usage")]);
+  const scope = await accountOffices(accountId);
+  const admins =
+    scope.kind === "org"
+      ? await prisma.user.findMany({ where: { status: "ACTIVE", organizationId: accountId, OR: [{ role: "GROUP_ADMIN" }, { memberships: { some: { role: "GROUP_ADMIN", scopeId: accountId } } }] }, select: { email: true } })
+      : await officeAdmins(accountId);
+  const to = [...new Set(admins.map((a) => a.email).filter(Boolean))];
+  const origin = process.env.NEXT_PUBLIC_APP_URL ?? "https://setmo.growdental.ai";
+  const reached = level === 100;
+  await sendRealCallCapEmail({ to, accountName: scope.name, graded, cap: acc.monthlyCap, reached, link: `${origin}/realcalls` });
+  await sendBillingAlert({
+    subject: `Real calls: ${scope.name} ${reached ? "reached" : "is at 80% of"} its monthly limit`,
+    heading: reached ? "A real-call limit was reached" : "A real-call limit is at 80%",
+    lines: [`${scope.name}: ${graded} of ${acc.monthlyCap} graded real calls this month.`, reached ? "New calls aren't graded until the 1st. Raise the limit in Platform, Accounts, Real calls if they want more." : "They've been told. Raise the limit in Platform, Accounts, Real calls if they want more.", `Admins emailed: ${to.length}.`],
+  });
 }
 
 /** Everything the platform's Real calls card shows for an account. */

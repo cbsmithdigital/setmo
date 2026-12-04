@@ -5,6 +5,7 @@ import { resolveAnalyticsRange } from "@/lib/queries";
 import { getOfficeSetterDetail } from "@/lib/office";
 import { canAccessGroupOffice } from "@/lib/group";
 import { SetterDetailView } from "@/components/office/SetterDetailView";
+import { hasRealCalls } from "@/lib/realcalls";
 
 export default async function GroupSetterDetailPage({
   params,
@@ -25,9 +26,13 @@ export default async function GroupSetterDetailPage({
   const t = await getOfficeSetterDetail(officeId, setterId, range);
   if (!t) notFound();
 
+  // The numbers show either way; the link only for someone who can open real calls.
+  const canOpenRealCalls = await hasRealCalls(user);
+
   return (
     <SetterDetailView
       t={t}
+      realCallsHref={canOpenRealCalls ? "/realcalls" : undefined}
       label={label}
       rangeKey={key}
       from={sp.from}

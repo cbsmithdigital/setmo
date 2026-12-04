@@ -2,6 +2,8 @@ import Link from "next/link";
 import { requireRole } from "@/lib/auth";
 import { resolveAnalyticsRange } from "@/lib/queries";
 import { getOfficeTeam, getOfficeSkillMatrix, getOfficeMembers } from "@/lib/office";
+import { getOfficeRealCalls } from "@/lib/realcalls-stats";
+import { hasRealCalls } from "@/lib/realcalls";
 import { TeamTable } from "@/components/office/TeamTable";
 import { MembersPanel } from "@/components/office/MembersPanel";
 import { InviteButton } from "@/components/office/InviteButton";
@@ -27,10 +29,12 @@ export default async function OfficeTeamPage({
   const sp = await searchParams;
   // Default = rolling last 30 days (not calendar month, which empties on rollover).
   const { key, range, label } = resolveAnalyticsRange({ ...sp, range: sp.range ?? "30d" });
-  const [team, matrix, members] = await Promise.all([
+  const [team, matrix, members, realCalls, canOpenRealCalls] = await Promise.all([
     getOfficeTeam(user.officeId!, range),
     getOfficeSkillMatrix(user.officeId!, range),
     getOfficeMembers(user.officeId!),
+    getOfficeRealCalls(user.officeId!, range),
+    hasRealCalls(user),
   ]);
 
   return (
@@ -51,7 +55,22 @@ export default async function OfficeTeamPage({
       </div>
       <div className="content">
         <MembersPanel members={members} currentUserId={user.id} />
-        <TeamTable rows={team} />
+        {realCalls && realCalls.unmatched > 0 && (
+          <div className="card card-pad rise" style={{ marginBottom: 18, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 14, flexWrap: "wrap" }}>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: 14.5 }}>
+                {realCalls.unmatched} real call{realCalls.unmatched === 1 ? "" : "s"} in this period {realCalls.unmatched === 1 ? "isn't" : "aren't"} matched to anyone yet.
+              </div>
+              <div className="muted" style={{ fontSize: 13 }}>Open each one in Real calls and choose who took it, so it counts toward the right person.</div>
+            </div>
+            {canOpenRealCalls && (
+              <Link className="btn btn-ghost" href="/realcalls">
+                <Icon name="shield" size={15} /> Open real calls
+              </Link>
+            )}
+          </div>
+        )}
+        <TeamTable rows={team} realCalls={realCalls?.byStaff} />
 
         <div className="card card-pad rise" style={{ marginTop: 18 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>

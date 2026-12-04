@@ -3,6 +3,7 @@ import { requireRole } from "@/lib/auth";
 import { resolveAnalyticsRange } from "@/lib/queries";
 import { getOfficeSetterDetail } from "@/lib/office";
 import { SetterDetailView } from "@/components/office/SetterDetailView";
+import { hasRealCalls } from "@/lib/realcalls";
 
 export default async function SetterDetailPage({
   params,
@@ -19,9 +20,13 @@ export default async function SetterDetailPage({
   const t = await getOfficeSetterDetail(user.officeId!, id, range);
   if (!t) notFound();
 
+  // The numbers show either way; the link only for someone who can open real calls.
+  const canOpenRealCalls = await hasRealCalls(user);
+
   return (
     <SetterDetailView
       t={t}
+      realCallsHref={canOpenRealCalls ? "/realcalls" : undefined}
       label={label}
       rangeKey={key}
       from={sp.from}

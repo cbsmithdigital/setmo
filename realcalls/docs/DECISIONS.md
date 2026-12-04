@@ -4,6 +4,17 @@ Newest first. "Adam" entries are the product owner's calls. The others are engin
 
 ## 2026-12-04
 
+- **The monthly limit's emails come from SetMo, not the box.** SetMo already has the account's admins, its email sender (Resend) and the limit itself, and the box's numbers give it the month's count. The box never sends email. At 80% and at the limit, once each a month (a conditional-update claim, so a burst of messages sends one email); the SetMo team gets a copy so Adam can offer more.
+
+- **SetMo's numbers: daily totals, shared skills only, replaced by day.** Replaces the hourly per-staff batch of averages.
+  - **Shared skills only** (rapport, listening, objections, confidence, closing). The batch carried type-specific skills, such as a denture-only skill, which with an hour's timing says what a caller phoned about. That broke the "no call types" rule.
+  - **Days, not hours.** SetMo's analytics periods are whole days.
+  - **Sums with counts, not averages,** so a manager's "who took this call?" moves the call's numbers between people, from the not-yet-matched bucket to the person. The old batch never followed an assignment.
+  - **The last 62 days re-sent every hour, each message replacing its days.** Idempotent: a send that SetMo stored but the box didn't hear back about can't double-count, which the outbox could.
+  - SetMo's reader and planner are pure (`setmo/src/lib/realcalls-numbers.ts`); the box's tests run them on the box's own messages.
+- **Duplicate queue deliveries are skipped** when the call already has a record (no second grade, cap count or total).
+- **Real-call training recommendations mirror practice ones:** a shared skill under 4.0 across at least 3 real calls in 30 days gets the published training for that skill, unless one is active for it. Setters only. Marked `fromRealCalls`: the baseline and the after-training score are measured on real calls, so Training impact shows whether real calls moved.
+
 - **AWS sign-up: the root-email path on the Paid plan.** AWS now offers a quick sign-up (AWS Builder ID, no root user) that its own docs say not to use for HIPAA or other regulated workloads. Its free plan can't accept the HIPAA BAA in Artifact and lacks Transcribe, Organizations, IAM Identity Center, GuardDuty and cross-Region features (so no `us.` Claude profiles). Activating advanced features afterwards can't be undone and leaves a Builder-ID-owned project account. AWS-SETUP step 1 says which path to take and how to tell (AWS Account Management + Billing guides, fetched 2026-12-04).
 - **Claude access: the owner sends one playground message per model, and the box's roles stay `bedrock:InvokeModel`-only.** Sonnet 4.6 and Haiku 4.5 still need Anthropic's first-time-use form (models from Opus 4.7 on don't). The first invocation of each model starts its AWS Marketplace subscription, which needs `aws-marketplace:Subscribe`, `Unsubscribe` and `ViewSubscriptions` on the caller, and only the first time. Granting those to Lambda roles for a one-time event isn't worth it (Bedrock user guide, "Access Amazon Bedrock foundation models", fetched 2026-12-04).
 

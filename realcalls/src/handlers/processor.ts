@@ -6,7 +6,7 @@
 import type { SQSBatchResponse, SQSEvent } from "aws-lambda";
 import { z } from "zod";
 import { processCall } from "../pipeline/process";
-import type { CallStore, CustomerSettings, StaffMember } from "../pipeline/types";
+import type { CallRecord, CallStore, CustomerSettings, StaffMember } from "../pipeline/types";
 import type { PiiDetector } from "../mask/types";
 import type { ModelClient } from "../grade/model";
 import type { Inbox } from "../aws/inbox";
@@ -16,7 +16,7 @@ import { errorName, log } from "./shared";
 const Message = z.object({ customerId: z.string().min(1), callId: z.string().min(1), inboxKey: z.string().min(1) });
 
 export type ProcessorDeps = {
-  store: CallStore & { getSettings(customerId: string): Promise<CustomerSettings | null>; getRoster(customerId: string): Promise<StaffMember[]> };
+  store: CallStore & { getRecord(callId: string): Promise<CallRecord | null>; getSettings(customerId: string): Promise<CustomerSettings | null>; getRoster(customerId: string): Promise<StaffMember[]> };
   inbox: Pick<Inbox, "get" | "delete">;
   model: ModelClient;
   detector: PiiDetector;
@@ -37,6 +37,13 @@ export function makeProcessor(getDeps: () => ProcessorDeps) {
       try {
         const msg = Message.parse(JSON.parse(r.body));
         callId = msg.callId;
+        // SQS can deliver a message twice. A call that already has a record isn't
+        // graded, counted or added to anyone's numbers again.
+        if (await d.store.getRecord(msg.callId)) {
+          await d.inbox.delete(msg.inboxKey).catch(() => undefined);
+          log("info", "call already processed", { callId });
+          continue;
+        }
         const raw = await d.inbox.get(msg.inboxKey);
         const [settings, roster] = await Promise.all([d.store.getSettings(msg.customerId), d.store.getRoster(msg.customerId)]);
         const rec = await processCall({ meta: raw.meta, turns: raw.turns, settings: settings ?? noSettings(msg.customerId), roster }, { model: d.model, detector: d.detector, store: d.store });

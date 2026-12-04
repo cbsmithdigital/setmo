@@ -20,6 +20,8 @@ export type SetterDetail = {
   snapshot: { key: string; name: string; tier: string; score: number }[];
   recommendation: { training: string; reason: string; skill: string } | null;
   calls: { id: string; persona: string; when: Date | string; durationSeconds: number; score: number; saved: boolean; hasRecording: boolean }[];
+  /** Real calls this period (the box's numbers), when they're on for the office. */
+  realCalls?: { graded: number; avg: number; skills: { key: string; name: string; real: number; practice: number | null }[] } | null;
 };
 
 // Shared team-member detail (used by the office-admin view and the group drill-in).
@@ -33,6 +35,7 @@ export function SetterDetailView({
   backHref,
   backLabel,
   subtitlePrefix,
+  realCallsHref,
 }: {
   t: SetterDetail;
   label: string;
@@ -43,7 +46,9 @@ export function SetterDetailView({
   backHref: string;
   backLabel: string;
   subtitlePrefix?: string;
+  realCallsHref?: string;
 }) {
+  const first = t.name.split(" ")[0];
   return (
     <>
       <div className="topbar">
@@ -148,6 +153,8 @@ export function SetterDetailView({
           </>
         )}
 
+        {t.realCalls && <RealCallsCard rc={t.realCalls} first={first} href={realCallsHref} />}
+
         {/* Every individual call — ALWAYS shown regardless of the analytics
             timeframe above, so a month rollover never hides calls from a manager. */}
         <div className="card card-pad rise" style={{ marginTop: 18, animationDelay: ".2s" }}>
@@ -188,5 +195,52 @@ export function SetterDetailView({
         </div>
       </div>
     </>
+  );
+}
+
+/** Real calls this period: how many were graded, their average, and each skill
+ *  every call type shares beside the practice score, with the biggest gap called out. */
+function RealCallsCard({ rc, first, href }: { rc: NonNullable<SetterDetail["realCalls"]>; first: string; href?: string }) {
+  const gaps = rc.skills.filter((s) => s.practice != null && s.practice - s.real >= 0.5).sort((a, b) => b.practice! - b.real - (a.practice! - a.real));
+  const gap = gaps[0];
+  return (
+    <div className="card card-pad rise" style={{ marginTop: 18, animationDelay: ".18s" }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 4 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <Icon name="shield" size={16} color="var(--purple-2)" />
+          <h3 style={{ fontSize: 18 }}>Real calls</h3>
+        </div>
+        {href && (
+          <Link className="btn btn-ghost" href={href} style={{ padding: "7px 14px", fontSize: 13.5 }}>
+            Open real calls
+          </Link>
+        )}
+      </div>
+      {rc.graded === 0 ? (
+        <p className="muted" style={{ fontSize: 13.5 }}>No graded real calls for {first} in this period.</p>
+      ) : (
+        <>
+          <p className="muted" style={{ fontSize: 13, marginBottom: 10 }}>
+            {rc.graded} graded real call{rc.graded === 1 ? "" : "s"} this period, averaging <b style={{ color: "var(--text)" }}>{rc.avg.toFixed(1)}</b>. These are the skills every call type
+            shares, with {first}&apos;s practice score beside each.
+          </p>
+          {rc.skills.map((s) => (
+            <div key={s.key} className="skill" style={{ padding: "7px 0" }}>
+              <div className="nm" style={{ width: 150, fontSize: 13.5 }}>{s.name}</div>
+              <div className="track" title={`Real calls ${s.real.toFixed(1)}`}>
+                <div className={"fill" + (s.real >= 4.4 ? " mint" : "")} style={{ width: (s.real / 5) * 100 + "%" }} />
+              </div>
+              <div className="sc" style={{ fontSize: 14 }}>{s.real.toFixed(1)}</div>
+              <div className="muted" style={{ width: 92, fontSize: 12, textAlign: "right", flex: "none" }}>{s.practice != null ? `practice ${s.practice.toFixed(1)}` : "no practice"}</div>
+            </div>
+          ))}
+          {gap && (
+            <p style={{ fontSize: 13.5, marginTop: 10 }}>
+              Biggest gap: <b>{gap.name}</b>, {gap.practice!.toFixed(1)} in practice and {gap.real.toFixed(1)} on real calls. A focused practice rep on it is the quickest way to close it.
+            </p>
+          )}
+        </>
+      )}
+    </div>
   );
 }

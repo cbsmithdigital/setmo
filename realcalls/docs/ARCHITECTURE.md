@@ -9,7 +9,7 @@ How SetMo grades **real** patient calls without the SetMo app ever holding patie
 | Call intake (uploads, Calls API, CallRail, GHL) | Accounts, offices, people, roles, sign-in |
 | Transcription (recordings only; audio deleted within minutes) | Practice calls, tokens, billing, coaching, trainings |
 | Masking, the quick check, grading (Claude on Bedrock) | Real-call settings and BAA records (no patient data) |
-| Masked transcripts + keys (default 30 days), grades | Staff-level numbers from the box (skill scores, counts) |
+| Masked transcripts + keys (default 30 days), grades | Staff-level numbers from the box: per day and person, graded calls and score sums for the shared skills |
 | Access log of every view (kept 6 years) | The "Real calls" pages (their data loads from the box) |
 
 A masked transcript is still patient data under HIPAA, because redaction is not de-identification. Masking keeps what the AI sees to a minimum. Keeping everything inside the box is what keeps SetMo, Vercel, Supabase and Sentry out of HIPAA scope.
@@ -57,7 +57,7 @@ The box reuses SetMo's rubric definitions (the copy is regenerated, never hand-e
    - masked transcript: TTL at the keep window
    - key: separate table, same TTL
    - Model token usage is recorded per call, for cost tracking.
-10. **Numbers to SetMo:** an hourly batch per customer, for each staff member: graded-call count and average skill scores. It carries no call words, outcomes, call types or times.
+10. **Numbers to SetMo:** every graded call adds to its staff member's day (`TOTALS#`, in the same transaction as the record): a count, the overall score's sum, and sums for the five skills every call type shares (rapport, listening, objections, confidence, closing). A skill only one call type has is never sent, because it would say what the caller phoned about. When a manager says who took a call, its numbers move to that person in the same transaction. Every hour the notifier sends each customer's last 62 days, in whole-day messages that replace those days in SetMo. A re-send changes nothing, so a failed send is simply made again next hour. No call words, call ids, outcomes, call types or times (days only).
 11. **Viewing:**
     - SetMo issues a short-lived signed pass (ES256 JWT, minutes) to a signed-in user who used two-step sign-in.
     - The browser calls the box directly with that pass.
@@ -73,11 +73,11 @@ The box reuses SetMo's rubric definitions (the copy is regenerated, never hand-e
 | Calls | `CALL#id / TRANSCRIPT` (masked turns) | KMS (data key) | keep window |
 | Calls | `CUST#id / SETTINGS`, `CUST#id / STAFF#userId`, `CUST#id / COUNT#yyyy-mm`, `CUST#id / HOOK#source` (secret hash) | KMS (data key) | kept |
 | Calls | `APIKEY#sha256 / KEY` (key hash → customer), `SEEN#cust#source#externalId / SEEN` (de-dupe) | KMS (data key) | SEEN: 90 days |
-| Calls | `OUTBOX#cust / receivedAt#callId` (staff-level numbers waiting for SetMo) | KMS (data key) | 14 days |
+| Calls | `TOTALS#cust / day#office#staff` (a person's graded calls that day + score sums, shared skills only) | KMS (data key) | 120 days |
 | MaskKeys | `CALL#id / KEY`: the mask key, sealed (KMS data key + AES-256-GCM, call id as context) | KMS (separate key) | keep window |
 | Audit | `CALL#id / VIEW#time#userId` and `ASSIGN#...`: every view and assignment | KMS (data key) | 6 years |
 
-A graded call is written in one transaction: record, transcript, sealed key and outbox item. DynamoDB's TTL deletes within about two days of expiry, so readers also check `expiresAt` and treat expired items as gone. Backups: AWS Backup, daily, kept 7 days. DynamoDB's point-in-time recovery is off because it would keep deleted transcripts for 35 days.
+A graded call is written in one transaction: record, transcript, sealed key and the staff member's day total. A queue message delivered twice is skipped when the call already has a record, so nothing is graded, counted or totalled twice. DynamoDB's TTL deletes within about two days of expiry, so readers also check `expiresAt` and treat expired items as gone. Backups: AWS Backup, daily, kept 7 days. DynamoDB's point-in-time recovery is off because it would keep deleted transcripts for 35 days.
 
 ## AWS resources (planned; `infra/`)
 
@@ -107,7 +107,7 @@ A graded call is written in one transaction: record, transcript, sealed key and 
 | Browser → `GET /v1/calls`, `GET /v1/calls/{id}`, `POST /v1/calls/{id}/assign` | SetMo pass (ES256 JWT) | none |
 | Integrator → `POST /v1/calls`, `POST /v1/uploads` | per-customer API key (stored hashed) | call meta + transcript, or a presigned upload |
 | CallRail / GHL → `POST /hooks/{source}/{customerId}` | per-customer secret | the source's own payload |
-| Box → SetMo `POST /api/realcalls/numbers` | HMAC | hourly: per staff member, graded count + average skill scores |
+| Box → SetMo `POST /api/realcalls/numbers` | HMAC | hourly: `{customerId, from, to, rows: [{day, officeId, staffUserId, graded, overallSum, skillSums}]}`; replaces those days in SetMo (`setmo/src/lib/realcalls-numbers.ts`, cross-checked by the box's tests) |
 
 **Calls API body** (`POST /v1/calls`, `Authorization: Bearer <customer key>`):
 - `externalId`, `officeId`, `direction`, `startedAt`, `durationSeconds`

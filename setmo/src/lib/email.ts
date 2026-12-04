@@ -699,6 +699,37 @@ export async function sendAuditSetterInvite(opts: { to: string; link: string; pr
 
 /** Money events the team should know about (refunds, disputes): what happened
  *  and what SetMo did about it. Lines are plain text. */
+/** Real calls: an account's graded calls this month reached 80% of its monthly
+ *  limit, or the limit itself (new calls then wait for the 1st). To the account's
+ *  admins; the caller copies the SetMo team. No call details, just counts. */
+export async function sendRealCallCapEmail(opts: { to: string[]; accountName: string; graded: number; cap: number; reached: boolean; link: string }): Promise<number> {
+  if (opts.to.length === 0) return 0;
+  const n = opts.graded.toLocaleString();
+  const cap = opts.cap.toLocaleString();
+  const subject = opts.reached ? `${opts.accountName}: real calls reached this month's limit` : `${opts.accountName}: real calls at ${Math.floor((opts.graded / opts.cap) * 100)}% of this month's limit`;
+  const lead = opts.reached
+    ? `<p>Your team has had <strong>${n} real calls graded</strong> this month, which is the monthly limit of ${cap} for ${esc(opts.accountName)}. New calls won't be graded until the 1st of next month.</p>`
+    : `<p>Your team has had <strong>${n} real calls graded</strong> this month, out of a monthly limit of ${cap} for ${esc(opts.accountName)}. Once the limit is reached, new calls won't be graded until the 1st of next month.</p>`;
+  let sent = 0;
+  for (const to of opts.to) {
+    const ok = await send(
+      {
+        to,
+        subject,
+        html: wrap(`
+          <h2 style="color:#7c3aed">${opts.reached ? "This month's real-call limit is reached" : "Real calls are nearing this month's limit"}</h2>
+          ${lead}
+          <p>To raise the limit, reply to this email or contact your SetMo team.</p>
+          <p style="margin:26px 0">${button(opts.link, "Open real calls")}</p>
+        `),
+      },
+      "realcalls-cap",
+    );
+    if (ok) sent++;
+  }
+  return sent;
+}
+
 export async function sendBillingAlert(opts: { subject: string; heading: string; lines: string[] }): Promise<boolean> {
   if (ALERT_EMAILS.length === 0) return false;
   return send(

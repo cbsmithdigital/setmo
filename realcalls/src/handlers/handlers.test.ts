@@ -7,10 +7,10 @@ import { makeIntake, estimateSeconds, type IntakeDeps } from "./intake";
 import { makeSync, type SyncDeps } from "./sync";
 import { makeViewer, type ViewerDeps } from "./viewer";
 import { makeProcessor, type ProcessorDeps } from "./processor";
-import { makeNotifier, summarize } from "./notifier";
+import { addDays, makeNotifier, numberMessages, WINDOW_DAYS } from "./notifier";
 import { sha256hex, signRequest } from "./shared";
 import type { RawCall } from "../aws/inbox";
-import type { OutboxItem } from "../aws/store";
+import type { StaffDayTotal } from "../aws/store";
 import type { CallRecord, CustomerSettings, StaffMember } from "../pipeline/types";
 import type { MaskKey, Turn } from "../mask/types";
 
@@ -282,7 +282,7 @@ test("processor: a processed call's inbox copy is deleted; a failure is retried 
   const deleted: string[] = [];
   const raw: RawCall = { meta: { callId: "call-1", customerId: "cust-1", officeId: "off-1", source: "api", externalId: "e1", receivedAt: "2026-12-04T15:00:00Z", startedAt: null, durationSeconds: 30, direction: "inbound" }, turns: [{ speaker: "staff", text: "hi" }] };
   const deps: ProcessorDeps = {
-    store: { async getSettings() { return SETTINGS; }, async getRoster() { return []; }, async gradedThisMonth() { return 0; }, async save() {}, async addGraded() {} },
+    store: { async getRecord() { return null; }, async getSettings() { return SETTINGS; }, async getRoster() { return []; }, async gradedThisMonth() { return 0; }, async save() {}, async addGraded() {} },
     inbox: { async get(key) { if (key.includes("broken")) throw Object.assign(new Error("NoSuchKey: calls/cust-1/broken.json"), { name: "NoSuchKey" }); return raw; }, async delete(key) { deleted.push(key); } },
     model: { async structured() { throw new Error("no model calls expected for a filtered call"); } },
     detector: { async detect() { return []; } },
@@ -297,33 +297,66 @@ test("processor: a processed call's inbox copy is deleted; a failure is retried 
   assert.deepEqual(res.batchItemFailures, [{ itemIdentifier: "m2" }]);
 });
 
+test("processor: a message delivered twice isn't graded, counted or added to anyone's numbers again", async () => {
+  let saved = 0;
+  const deleted: string[] = [];
+  const deps: ProcessorDeps = {
+    store: { async getRecord(id) { return id === "call-1" ? ({ callId: "call-1" } as never) : null; }, async getSettings() { return SETTINGS; }, async getRoster() { return []; }, async gradedThisMonth() { return 0; }, async save() { saved++; }, async addGraded() { saved++; } },
+    inbox: { async get() { throw new Error("the inbox shouldn't be read for a processed call"); }, async delete(key) { deleted.push(key); } },
+    model: { async structured() { throw new Error("no model calls expected"); } },
+    detector: { async detect() { return []; } },
+  };
+  const res = await makeProcessor(() => deps)({ Records: [{ messageId: "m1", body: JSON.stringify({ customerId: "cust-1", callId: "call-1", inboxKey: "calls/cust-1/call-1.json" }) }] } as never);
+  assert.deepEqual(res.batchItemFailures, []);
+  assert.equal(saved, 0);
+  assert.deepEqual(deleted, ["calls/cust-1/call-1.json"]);
+});
+
 // ---------------- notifier ----------------
-test("notifier: staff-level numbers only, signed; cleared only when SetMo accepts them", async () => {
-  const items: OutboxItem[] = [
-    { customerId: "cust-1", sk: "a", callId: "c1", officeId: "off-1", staffUserId: "u-sam", skills: { rapport: 4, closing: 3 }, overall: 3.6 },
-    { customerId: "cust-1", sk: "b", callId: "c2", officeId: "off-1", staffUserId: "u-sam", skills: { rapport: 5, closing: 4 }, overall: 4.4 },
-    { customerId: "cust-1", sk: "c", callId: "c3", officeId: "off-1", staffUserId: null, skills: { rapport: 3 }, overall: 3 },
+test("notifier: daily totals per staff member, shared skills only, in whole-day messages that cover the window", () => {
+  const totals: StaffDayTotal[] = [
+    { day: "2026-12-03", officeId: "off-1", staffUserId: "u-sam", graded: 2, overallSum: 8, skillSums: { rapport: 9, closing: 7, discovery: 6 } },
+    { day: "2026-12-03", officeId: "off-1", staffUserId: null, graded: 1, overallSum: 3, skillSums: { rapport: 3 } },
+    { day: "2026-12-04", officeId: "off-1", staffUserId: "u-kim", graded: 0, overallSum: 0, skillSums: {} }, // every call moved away
+    { day: "2026-12-04", officeId: "off-1", staffUserId: "u-sam", graded: 1, overallSum: 4.1, skillSums: { rapport: 4 } },
   ];
-  assert.deepEqual(summarize(items), [
-    { officeId: "off-1", staffUserId: "u-sam", graded: 2, overall: 4, skills: { rapport: 4.5, closing: 3.5 } },
-    { officeId: "off-1", staffUserId: null, graded: 1, overall: 3, skills: { rapport: 3 } },
-  ]);
+  const one = numberMessages("cust-1", totals, "2026-12-01", "2026-12-04");
+  assert.equal(one.length, 1);
+  assert.deepEqual(one[0], {
+    customerId: "cust-1", from: "2026-12-01", to: "2026-12-04",
+    rows: [
+      { day: "2026-12-03", officeId: "off-1", staffUserId: "u-sam", graded: 2, overallSum: 8, skillSums: { rapport: 9, closing: 7 } }, // "discovery" is implant-only: dropped
+      { day: "2026-12-03", officeId: "off-1", staffUserId: null, graded: 1, overallSum: 3, skillSums: { rapport: 3 } },
+      { day: "2026-12-04", officeId: "off-1", staffUserId: "u-sam", graded: 1, overallSum: 4.1, skillSums: { rapport: 4 } },
+    ],
+  });
+  // Split by whole days; together the messages cover every day, empty ones included.
+  const split = numberMessages("cust-1", totals, "2026-12-01", "2026-12-04", 2);
+  assert.deepEqual(split.map((m) => [m.from, m.to, m.rows.length]), [["2026-12-01", "2026-12-03", 2], ["2026-12-04", "2026-12-04", 1]]);
+  assert.deepEqual(numberMessages("cust-1", [], "2026-12-01", "2026-12-04").map((m) => [m.from, m.to, m.rows.length]), [["2026-12-01", "2026-12-04", 0]]);
+});
+
+test("notifier: signed, the last 62 days, re-sent in full each run (nothing to lose on a failed send)", async () => {
   const posts: { url: string; init: RequestInit }[] = [];
-  let cleared = 0;
+  let asked: string[] = [];
   const run = (status: number) =>
     makeNotifier(() => ({
-      store: { async customersWithSettings() { return ["cust-1"]; }, async outbox() { return items; }, async clearOutbox(i) { cleared += i.length; } },
+      store: {
+        async customersWithSettings() { return ["cust-1"]; },
+        async staffTotals(_c, from, to) { asked = [from, to]; return [{ day: "2026-12-04", officeId: "off-1", staffUserId: "u-sam", graded: 1, overallSum: 3.6, skillSums: { rapport: 4 } }]; },
+      },
       secret: async () => "numbers-secret",
       url: "https://setmo.example/api/realcalls/numbers",
       fetch: (async (url: string, init: RequestInit) => { posts.push({ url, init }); return new Response("{}", { status }); }) as unknown as typeof fetch,
       now: () => new Date("2026-12-04T16:00:00Z"),
     }))();
   await run(503);
-  assert.equal(cleared, 0);
   await run(200);
-  assert.equal(cleared, 3);
+  assert.deepEqual(asked, [addDays("2026-12-04", -(WINDOW_DAYS - 1)), "2026-12-04"]);
+  assert.equal(posts.length, 2);
+  assert.equal(posts[0].init.body, posts[1].init.body); // the same message again
   const sentBody = String(posts[1].init.body);
-  assert.ok(!/c1|c2|c3|disposition|IMPLANT|receivedAt/.test(sentBody), sentBody); // no call ids, outcomes, call types or times
+  assert.ok(!/call-|disposition|IMPLANT|T\d\d:/.test(sentBody), sentBody); // no call ids, outcomes, call types or times
   const h = posts[1].init.headers as Record<string, string>;
   assert.equal(h["x-setmo-signature"], signRequest("numbers-secret", h["x-setmo-timestamp"], "POST", "/api/realcalls/numbers", sentBody));
 });

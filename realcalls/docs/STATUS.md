@@ -43,7 +43,8 @@ Update this file whenever the build moves. It's the first thing to read when pic
   - **processor:** partial-batch failures
   - **sync:** HMAC, five-minute window, credential hashes only
   - **viewer:** ES256 pass with MFA and age check; office/staff scoping; names on screen / labels / plain words; audit log; manager assignment
-  - **notifier:** hourly staff-level numbers, HMAC; cleared only when SetMo accepts
+  - **notifier:** hourly, HMAC: each customer's last 62 days of per-day, per-person totals (shared skills only), in whole-day messages that replace those days in SetMo
+  - **processor:** a message delivered twice is skipped when the call already has a record
   - **sweeper:** no-op; TTL and bucket expiry do the deleting
 - [x] Role-play calls with planted fake details (`src/mask/corpus.test.ts`): 9 calls, English and Spanish, spoken numbers, emails, birthdays, IDs, answers in the next turn, an all-lowercase transcript. They found and fixed four misses:
   1. "born" without "on"
@@ -57,7 +58,7 @@ Update this file whenever the build moves. It's the first thing to read when pic
   4. A failed job records the call as `failed`.
   - To confirm on the first deploy: Transcribe reads and writes the bucket with the function's own permissions (forward access sessions).
 - [ ] CallRail (Phase 3)
-- [ ] Monthly cap alert email to the customer (counting and the cap itself are built)
+- [x] Monthly limit emails (SetMo side, `checkRealCallCap` in `setmo/src/lib/realcalls.ts`): at 80% of the account's monthly limit and when it's reached, once each a month. They go to the account's admins (group admins for an organization, office admins for a single practice), with a copy to the SetMo team (`SETMO_ALERT_EMAILS`). Counted from the box's numbers (graded calls on days this month, UTC). Counts only, no call details.
 - [ ] First deploy to the new account; confirm the open questions below; run the role-play calls through real Comprehend
 
 ### Phase 2: screens (~1 week), in progress on the same branch
@@ -66,7 +67,7 @@ SetMo-side code lives in `setmo/` on `realcalls-box`. It's not merged, so the li
 - [x] `src/lib/realcalls.ts`: box settings + roster (GHL location and user ids included), signed sync, viewer pass, numbers receiver. `src/lib/realcalls-crypto.ts`: pure signing, cross-checked by the box's `setmo-compat.test.ts`.
 - [x] Platform → account → **Real calls** card (super admins): BAA record, settings, Calls API keys (shown once), GHL webhook link (shown once), sync status. `POST /api/platform/realcalls` (admin-logged).
 - [x] `GET /api/realcalls/pass`: ES256, 10 minutes, no-store. Never issued during View as. Requires Supabase AAL2 (two-step sign-in).
-- [x] `POST /api/realcalls/numbers`: HMAC; keeps only the account's offices and people
+- [x] `POST /api/realcalls/numbers`: HMAC; keeps only the account's offices and people and the shared skills; each message replaces its days (pure reader + planner in `src/lib/realcalls-numbers.ts`)
 - [x] Two-step sign-in: `TwoStepGate` (Supabase MFA, authenticator app). First time: scan a QR code and confirm a code. After that: a code whenever the session isn't AAL2. To check on the first deploy: TOTP MFA is enabled in the Supabase project (it's on by default).
 - [x] Real calls screens (`/realcalls`, `/realcalls/[id]`; `RealCallsApp`):
   - Calls load in the browser straight from the box with the pass.
@@ -74,7 +75,11 @@ SetMo-side code lives in `setmo/` on `realcalls-box`. It's not merged, so the li
   - The call page shows score, skills with reasons, wins and misses, stronger lines, outcome, the transcript (real names only on screen), and "Who took this call?" assignment.
   - In the menu, "Live calls" becomes "Real calls" when they're on; staff get "My real calls".
   - The box's viewer now sends CORS headers for SetMo's origin.
-- [ ] Use the numbers: real-call skill scores in recommendations and notices (no patient details)
+- [x] Use the numbers (`src/lib/realcalls-stats.ts`), shown only where real calls are on for the office:
+  - **Team page:** a Real calls column (average and count this period), plus a note when calls aren't matched to anyone yet, linking to Real calls.
+  - **Team-member page** (office and group drill-in): a Real calls card, with each shared skill beside the practice score and the biggest gap called out.
+  - **Training recommendations from real calls** (`fromRealCalls`). Training impact measures those on real calls, and the office page says "on real calls".
+  - Merging needs `RealCallStaffStat` in its new shape (the table isn't in production yet) and the new `recommendation.from_real_calls` column (additive, default false).
 
 ### Phase 3: CallRail (3–4 days)
 ### Phase 4: cloud folders (3–5 days, when a customer needs them)
@@ -110,6 +115,8 @@ SetMo-side code lives in `setmo/` on `realcalls-box`. It's not merged, so the li
 ## Log
 
 - **2026-12-04:**
+  - Monthly limit emails at 80% and 100% (SetMo side, from the numbers).
+  - SetMo uses the numbers: Team page column + unmatched note, team-member card (real vs practice), real-call training recommendations measured on real calls. The numbers became daily, shared-skill totals that replace by day and follow reassignments; duplicate queue deliveries skipped. 67 box tests.
   - AWS-SETUP.md matched to AWS's current sign-up (root-email path, Paid plan), the one-button AI opt-out, and Bedrock's first-use access (form + one playground message per model).
   - Adam approved building.
   - Masking engine committed (ff7705f).

@@ -1034,6 +1034,9 @@ model Recommendation {
   baselineScore Float?    @map("baseline_score")
   baselineAt    DateTime? @map("baseline_at")
   completedAt   DateTime? @map("completed_at")
+  // From real calls (the box's numbers) instead of practice calls: the baseline
+  // and the after-training score are both measured on real calls.
+  fromRealCalls Boolean   @default(false) @map("from_real_calls")
   createdAt  DateTime             @default(now()) @map("created_at")
 
   setter   User     @relation(fields: [setterId], references: [id], onDelete: Cascade)
@@ -1305,6 +1308,8 @@ model RealCallAccount {
   keepDays       Int          @default(30) @map("keep_days") // masked transcript + key, 7-60
   namesOnScreen  Boolean      @default(true) @map("names_on_screen")
   monthlyCap     Int?         @map("monthly_cap") // graded calls a month, null = no cap
+  capAlertMonth  String?      @map("cap_alert_month") // "2026-12": the month capAlertStage is for
+  capAlertStage  Int          @default(0) @map("cap_alert_stage") // cap emails sent that month: 0, 80 or 100
   minSeconds     Int          @default(60) @map("min_seconds")
   newCallersOnly Boolean      @default(false) @map("new_callers_only")
   lines          String[] // only calls on these lines (empty = all)
@@ -1337,19 +1342,24 @@ model RealCallApiKey {
   @@map("real_call_api_key")
 }
 
-// Staff-level numbers from the box, hourly: graded real calls and average scores
-// per staff member. No call words, outcomes, call types or times.
+// Staff-level numbers from the box: per day, office and staff member, how many
+// real calls were graded and the sums of their scores (sums, so a call a manager
+// later moves to someone else can move here too). Only the skills every call
+// type shares. No call words, call ids, outcomes, call types or times. The box
+// re-sends the last 62 days every hour; each message replaces its days here.
 model RealCallStaffStat {
   id          String   @id @default(uuid())
   accountId   String   @map("account_id") // the box's customer id (organization or office id)
+  day         DateTime @db.Date // the calls' day (UTC)
   officeId    String?  @map("office_id")
-  staffUserId String?  @map("staff_user_id") // null: on the "Who took this call?" list
+  staffUserId String?  @map("staff_user_id") // null: not matched to anyone yet ("Who took this call?")
   graded      Int
-  overall     Decimal  @db.Decimal(3, 1)
-  skills      Json // { skillKey: average }
-  receivedAt  DateTime @default(now()) @map("received_at")
+  overallSum  Float    @map("overall_sum")
+  skillSums   Json     @map("skill_sums") // { skillKey: sum of that skill's scores }
+  updatedAt   DateTime @updatedAt @map("updated_at")
 
-  @@index([accountId, receivedAt])
-  @@index([staffUserId, receivedAt])
+  @@index([accountId, day])
+  @@index([officeId, day])
+  @@index([staffUserId, day])
   @@map("real_call_staff_stat")
 }

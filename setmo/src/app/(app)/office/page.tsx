@@ -68,7 +68,7 @@ export default async function OfficeOverviewPage() {
             <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
               {impact.rows.slice(0, 5).map((r, i) => (
                 <div key={i} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, fontSize: 13.5 }}>
-                  <span><b>{r.setterName}</b> · {r.skillName} <span className="muted">after “{r.trainingTitle}”</span></span>
+                  <span><b>{r.setterName}</b> · {r.skillName}{r.basis === "real" ? " on real calls" : ""} <span className="muted">after “{r.trainingTitle}”</span></span>
                   <span style={{ display: "flex", alignItems: "center", gap: 8, whiteSpace: "nowrap" }}>
                     <span className="muted">{r.baseline.toFixed(1)} → {r.after.toFixed(1)}</span>
                     <span className={"chip " + (r.delta >= 0 ? "mint" : "amber")} style={{ padding: "2px 8px" }}>{r.delta >= 0 ? "+" : ""}{r.delta}</span>

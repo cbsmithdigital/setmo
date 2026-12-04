@@ -8,10 +8,12 @@
 //     CUST#<id> / HOOK#<source>    a webhook secret's hash
 //     APIKEY#<sha256> / KEY        an integrator API key's hash → customer
 //     SEEN#<cust>#<source>#<ext>   de-duplication of source ids (90 days)
-//     OUTBOX#<cust> / <time>#<id>  staff-level numbers waiting for SetMo
+//     TOTALS#<cust> / <day>#<office>#<staff>   a staff member's graded calls that day and
+//                                  their score sums, shared skills only (sent to SetMo)
 //   Keys table:  CALL#<id> / KEY   the mask key, sealed (KMS envelope)
 //   Audit table: CALL#<id> / VIEW#<time>#<userId>   every view and assignment (6 years)
-import { GetCommand, PutCommand, QueryCommand, UpdateCommand, DeleteCommand, TransactWriteCommand, BatchWriteCommand, ScanCommand } from "@aws-sdk/lib-dynamodb";
+import { GetCommand, PutCommand, QueryCommand, UpdateCommand, DeleteCommand, TransactWriteCommand, BatchWriteCommand, ScanCommand, type TransactWriteCommandInput } from "@aws-sdk/lib-dynamodb";
+import { SHARED_SKILL_KEYS } from "../grade/rubrics";
 import type { MaskKey, Turn } from "../mask/types";
 import type { CallRecord, CallStore, CustomerSettings, StaffMatch, StaffMember } from "../pipeline/types";
 import type { Sealer, Sealed } from "./envelope";
@@ -25,7 +27,14 @@ const epoch = (d: Date) => Math.floor(d.getTime() / 1000);
 const DAY = 86_400_000;
 
 export type AuditEntry = { callId: string; customerId: string; userId: string; role: string; action: "view" | "assign"; at?: Date; detail?: Record<string, string | number | boolean | null> };
-export type OutboxItem = { customerId: string; sk: string; callId: string; officeId: string | null; staffUserId: string | null; skills: Record<string, number>; overall: number };
+/** One staff member's graded real calls on one day at one office (staffUserId null:
+ *  not matched to anyone yet), with the sums of their scores. Sums, not averages,
+ *  so a call can be moved to someone else later. Shared skills only. */
+export type StaffDayTotal = { day: string; officeId: string | null; staffUserId: string | null; graded: number; overallSum: number; skillSums: Record<string, number> };
+type TransactItem = NonNullable<TransactWriteCommandInput["TransactItems"]>[number];
+const NONE = "-";
+/** Totals stay well past the 62 days SetMo is sent, so a late reassignment finds them. */
+const TOTALS_KEEP_DAYS = 120;
 
 export class DynamoStore implements CallStore {
   constructor(private doc: DocLike, private t: Tables, private sealer: Sealer) {}
@@ -42,28 +51,46 @@ export class DynamoStore implements CallStore {
 
   async save(record: CallRecord, priv?: { transcript: Turn[]; key: MaskKey; expiresAt: Date }): Promise<void> {
     const recordItem = { TableName: this.t.calls, Item: this.recordItem(record) };
-    if (!priv) {
+    const items: TransactItem[] = [{ Put: recordItem }];
+    if (priv) {
+      const exp = epoch(priv.expiresAt);
+      const sealed = await this.sealer.seal(JSON.stringify(priv.key), { callId: record.callId });
+      items.push(
+        { Put: { TableName: this.t.calls, Item: { pk: `CALL#${record.callId}`, sk: "TRANSCRIPT", turns: priv.transcript, expiresAtEpoch: exp } } },
+        { Put: { TableName: this.t.keys, Item: { pk: `CALL#${record.callId}`, sk: "KEY", sealed, expiresAtEpoch: exp } } },
+      );
+    }
+    // SetMo's numbers: the staff member's day, in the same transaction as the record.
+    if (record.grade) items.push({ Update: this.totalsUpdate(record, record.staff.userId, 1) });
+    if (items.length === 1) {
       await this.doc.send(new PutCommand(recordItem));
       return;
     }
-    const exp = epoch(priv.expiresAt);
-    const sealed = await this.sealer.seal(JSON.stringify(priv.key), { callId: record.callId });
-    const items: { Put: { TableName: string; Item: Record<string, unknown> } }[] = [
-      { Put: recordItem },
-      { Put: { TableName: this.t.calls, Item: { pk: `CALL#${record.callId}`, sk: "TRANSCRIPT", turns: priv.transcript, expiresAtEpoch: exp } } },
-      { Put: { TableName: this.t.keys, Item: { pk: `CALL#${record.callId}`, sk: "KEY", sealed, expiresAtEpoch: exp } } },
-    ];
-    if (record.grade) {
-      // Staff-level numbers for SetMo: ids and scores only (no words, outcomes, call types or times).
-      const skills = Object.fromEntries(record.grade.skills.map((s) => [s.key, s.score]));
-      items.push({
-        Put: {
-          TableName: this.t.calls,
-          Item: { pk: `OUTBOX#${record.customerId}`, sk: `${record.receivedAt}#${record.callId}`, callId: record.callId, officeId: record.officeId, staffUserId: record.staff.userId, skills, overall: record.grade.overall, expiresAtEpoch: epoch(new Date(Date.now() + 14 * DAY)) },
-        },
-      });
-    }
     await this.doc.send(new TransactWriteCommand({ TransactItems: items }));
+  }
+
+  /** Adds a graded call to a staff member's day (sign 1) or takes it off (-1).
+   *  The day is the call's (UTC); SetMo gets days, never times. */
+  private totalsUpdate(record: CallRecord, staffUserId: string | null, sign: 1 | -1) {
+    const g = record.grade!;
+    const day = record.receivedAt.slice(0, 10);
+    const names: Record<string, string> = { "#day": "day" }; // DAY is a reserved word
+    const values: Record<string, unknown> = { ":n": sign, ":o": sign * g.overall, ":day": day, ":office": record.officeId, ":staff": staffUserId, ":exp": epoch(new Date(Date.parse(day) + TOTALS_KEEP_DAYS * DAY)) };
+    const adds = ["graded :n", "overallSum :o"];
+    g.skills
+      .filter((s) => SHARED_SKILL_KEYS.includes(s.key))
+      .forEach((s, i) => {
+        names[`#s${i}`] = `skill_${s.key}`;
+        values[`:s${i}`] = sign * s.score;
+        adds.push(`#s${i} :s${i}`);
+      });
+    return {
+      TableName: this.t.calls,
+      Key: { pk: `TOTALS#${record.customerId}`, sk: `${day}#${record.officeId ?? NONE}#${staffUserId ?? NONE}` },
+      UpdateExpression: `ADD ${adds.join(", ")} SET #day = :day, officeId = :office, staffUserId = :staff, expiresAtEpoch = :exp`,
+      ExpressionAttributeNames: names,
+      ExpressionAttributeValues: values,
+    };
   }
 
   private recordItem(r: CallRecord) {
@@ -181,9 +208,18 @@ export class DynamoStore implements CallStore {
     };
   }
 
+  /** A manager says who took the call. A graded call's numbers move with it, in
+   *  the same transaction, so SetMo's totals follow on the next send. */
   async assignStaff(record: CallRecord, staff: StaffMatch): Promise<CallRecord> {
     const updated: CallRecord = { ...record, staff };
-    await this.doc.send(new PutCommand({ TableName: this.t.calls, Item: this.recordItem(updated) }));
+    const put = { TableName: this.t.calls, Item: this.recordItem(updated) };
+    if (!record.grade || record.staff.userId === staff.userId) {
+      await this.doc.send(new PutCommand(put));
+      return updated;
+    }
+    await this.doc.send(
+      new TransactWriteCommand({ TransactItems: [{ Put: put }, { Update: this.totalsUpdate(record, record.staff.userId, -1) }, { Update: this.totalsUpdate(record, staff.userId, 1) }] }),
+    );
     return updated;
   }
 
@@ -209,14 +245,21 @@ export class DynamoStore implements CallStore {
     return out;
   }
 
-  async outbox(customerId: string): Promise<OutboxItem[]> {
-    const items = await this.queryAll({ TableName: this.t.calls, KeyConditionExpression: "pk = :pk", ExpressionAttributeValues: { ":pk": `OUTBOX#${customerId}` } });
-    return items.map((i) => ({ customerId, sk: String(i.sk), callId: String(i.callId), officeId: (i.officeId as string) ?? null, staffUserId: (i.staffUserId as string) ?? null, skills: i.skills as Record<string, number>, overall: Number(i.overall) }));
-  }
-
-  async clearOutbox(items: OutboxItem[]): Promise<void> {
-    const writes = items.map((i) => ({ DeleteRequest: { Key: { pk: `OUTBOX#${i.customerId}`, sk: i.sk } } }));
-    for (let k = 0; k < writes.length; k += 25) await this.doc.send(new BatchWriteCommand({ RequestItems: { [this.t.calls]: writes.slice(k, k + 25) } }));
+  /** A customer's staff totals for the days from `fromDay` to `toDay` (YYYY-MM-DD, inclusive). */
+  async staffTotals(customerId: string, fromDay: string, toDay: string): Promise<StaffDayTotal[]> {
+    const items = await this.queryAll({
+      TableName: this.t.calls,
+      KeyConditionExpression: "pk = :pk AND sk BETWEEN :a AND :b",
+      ExpressionAttributeValues: { ":pk": `TOTALS#${customerId}`, ":a": fromDay, ":b": `${toDay}~` },
+    });
+    return items.map((i) => ({
+      day: String(i.day),
+      officeId: (i.officeId as string) ?? null,
+      staffUserId: (i.staffUserId as string) ?? null,
+      graded: Number(i.graded ?? 0),
+      overallSum: Number(i.overallSum ?? 0),
+      skillSums: Object.fromEntries(SHARED_SKILL_KEYS.filter((k) => typeof i[`skill_${k}`] === "number").map((k) => [k, Number(i[`skill_${k}`])])),
+    }));
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

@@ -31,12 +31,15 @@ const USAGE_COLS: [UsageKey, string][] = [["today", "Today"], ["week", "This wee
 // Reused by the office team page (setters) and the call-center floor-manager team
 // page (agents) — `hrefBase`/`noun` retarget the row links + labels. With `usage`
 // (call centers: tokens on the shared pool), the hours-used column becomes
-// today / this week / this month, and clicking one sorts by it.
-export function TeamTable({ rows, hrefBase = "/office/team", noun = "setter", usage }: {
+// today / this week / this month, and clicking one sorts by it. With `realCalls`
+// (practices with real calls on), a column shows each person's average on graded
+// real calls this period.
+export function TeamTable({ rows, hrefBase = "/office/team", noun = "setter", usage, realCalls }: {
   rows: Row[];
   hrefBase?: string;
   noun?: string;
   usage?: Record<string, Record<UsageKey, Usage>>;
+  realCalls?: Record<string, { graded: number; avg: number }>;
 }) {
   const nounCap = noun.charAt(0).toUpperCase() + noun.slice(1);
   const FILTERS: [string, string][] = [
@@ -58,7 +61,11 @@ export function TeamTable({ rows, hrefBase = "/office/team", noun = "setter", us
     )
     .sort((a, b) => (sortBy ? use(b.id, sortBy).seconds - use(a.id, sortBy).seconds : 0));
 
-  const cols = usage ? "2fr .75fr .75fr .75fr .7fr 1.3fr 1.4fr 30px" : "2fr 1.3fr 1fr 1.3fr 1.6fr 30px";
+  const cols = usage
+    ? "2fr .75fr .75fr .75fr .7fr 1.3fr 1.4fr 30px"
+    : realCalls
+      ? "2fr 1.1fr .8fr 1.3fr 1fr 1.4fr 30px"
+      : "2fr 1.3fr 1fr 1.3fr 1.6fr 30px";
 
   return (
     <>
@@ -71,7 +78,7 @@ export function TeamTable({ rows, hrefBase = "/office/team", noun = "setter", us
       </div>
 
       <div className="card rise" style={{ overflowX: "auto" }}>
-        <div className="tt-inner" style={{ minWidth: usage ? 860 : 680 }}>
+        <div className="tt-inner" style={{ minWidth: usage ? 860 : realCalls ? 780 : 680 }}>
         <div
           className="tt-row"
           style={{ display: "grid", gridTemplateColumns: cols, gap: 16, padding: "14px 22px", borderBottom: "1px solid var(--line)", fontSize: 11.5, fontWeight: 700, letterSpacing: ".08em", textTransform: "uppercase", color: "var(--muted)" }}
@@ -89,6 +96,7 @@ export function TeamTable({ rows, hrefBase = "/office/team", noun = "setter", us
           )}
           <div className="tt-opt">Sessions</div>
           <div>Avg score</div>
+          {realCalls && <div className="tt-opt" title="Average score on graded real calls this period">Real calls</div>}
           <div className="tt-opt">Coach next</div>
           <div />
         </div>
@@ -135,6 +143,18 @@ export function TeamTable({ rows, hrefBase = "/office/team", noun = "setter", us
               <span className="mint-text" style={{ fontFamily: "var(--font-lato)", fontWeight: 900, fontSize: 18 }}>{t.avg ? t.avg.toFixed(1) : "—"}</span>
               <Delta v={t.delta} />
             </div>
+            {realCalls && (
+              <div className="tt-opt">
+                {realCalls[t.id] ? (
+                  <>
+                    <div style={{ fontFamily: "var(--font-lato)", fontWeight: 900, fontSize: 16 }}>{realCalls[t.id].avg.toFixed(1)}</div>
+                    <div className="muted" style={{ fontSize: 11.5 }}>{realCalls[t.id].graded} call{realCalls[t.id].graded === 1 ? "" : "s"}</div>
+                  </>
+                ) : (
+                  <span className="muted" style={{ fontSize: 12.5 }}>No calls</span>
+                )}
+              </div>
+            )}
             <div className="tt-opt">{t.recSkill ? <span className="chip purple" style={{ padding: "4px 10px", fontSize: 12 }}>{t.recSkill}</span> : <span className="muted" style={{ fontSize: 12.5 }}>—</span>}</div>
             <div style={{ color: "var(--muted)" }}>›</div>
           </Link>

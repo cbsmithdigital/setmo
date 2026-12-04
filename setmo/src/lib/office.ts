@@ -5,6 +5,7 @@ import { fullName, initialsOf } from "@/lib/format";
 import { getPlatformConfig, promoInfo } from "@/lib/config";
 import { activationFrom } from "@/lib/pricing";
 import { hasSignupBonusGrant } from "@/lib/usage";
+import { getStaffRealCalls } from "@/lib/realcalls-stats";
 
 // The free assessment's stand-in setter (audit-…@prospect.setmo) owns the
 // baseline call but isn't a person, so it's never listed or counted as a teammate.
@@ -357,6 +358,10 @@ export async function getOfficeSetterDetail(officeId: string, setterId: string, 
     }),
   ]);
 
+  // Real calls (the box's numbers), when they're on for the office: the shared
+  // skills beside the practice scores above.
+  const realCalls = await getStaffRealCalls(officeId, setterId, current, a.perSkill.map((s) => ({ key: s.key, score: s.score })));
+
   const calls = callRows
     .filter((s) => (s.durationSeconds ?? 0) >= 60 && s.evaluation?.overallScore != null)
     .map((s) => ({
@@ -386,5 +391,6 @@ export async function getOfficeSetterDetail(officeId: string, setterId: string, 
     snapshot: a.perSkill,
     recommendation: rec ? { skill: skillName(rec.skillKey), reason: rec.reason, training: rec.training.title } : null,
     calls,
+    realCalls,
   };
 }

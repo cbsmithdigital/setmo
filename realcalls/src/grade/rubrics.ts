@@ -25,6 +25,11 @@ export function isServiceKey(s: string): s is ServiceKey {
   return (SERVICE_KEYS as readonly string[]).includes(s);
 }
 
+/** Skills every call type's rubric has (rapport, listening, objections, confidence,
+ *  closing). Only these go to SetMo in the staff numbers: a skill that only one
+ *  call type has would say what the caller phoned about. */
+export const SHARED_SKILL_KEYS: readonly string[] = SERVICE_KEYS.map((k) => SERVICES[k].skills.map((s) => s.key)).reduce((a, b) => a.filter((key) => b.includes(key)));
+
 /** The rubric for a call type. Like SetMo, anything unknown falls back to implant. */
 export function rubricFor(service: string): RubricDef {
   return isServiceKey(service) ? SERVICES[service] : SERVICES.IMPLANT;

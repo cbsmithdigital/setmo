@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { skillName } from "@/lib/skills";
 import type { ServiceKey } from "@/generated/prisma/client";
+import { realCallSkillAverage } from "@/lib/realcalls-stats";
 
 // Recommendation engine (rules-based, Phase-2 foundation):
 // any skill averaging < THRESHOLD over the last N scored sessions maps to a
@@ -40,11 +41,12 @@ export async function createRecommendation(data: { setterId: string; trainingId:
   });
 }
 
-export type TrainingImpactRow = { setterName: string; skillKey: string; skillName: string; trainingTitle: string; baseline: number; after: number; delta: number; completedAt: Date };
+export type TrainingImpactRow = { setterName: string; skillKey: string; skillName: string; trainingTitle: string; baseline: number; after: number; delta: number; completedAt: Date; basis: "practice" | "real" };
 
 /** Closed-loop training outcomes for an office: for each COMPLETED recommendation
  *  with a baseline and at least one scored call after completion, the skill's
- *  movement (after − baseline). Plus the average delta across all measured ones. */
+ *  movement (after − baseline). Plus the average delta across all measured ones.
+ *  A recommendation from real calls is measured on real calls after the training. */
 export async function getTrainingImpact(officeId: string): Promise<{ rows: TrainingImpactRow[]; avgDelta: number | null; measured: number }> {
   const recs = await prisma.recommendation.findMany({
     where: { status: "COMPLETED", completedAt: { not: null }, baselineScore: { not: null }, setter: { officeId, status: "ACTIVE" } },
@@ -53,7 +55,7 @@ export async function getTrainingImpact(officeId: string): Promise<{ rows: Train
   });
   const rows: TrainingImpactRow[] = [];
   for (const r of recs) {
-    const after = await skillAverage(r.setterId, r.skillKey, { since: r.completedAt! });
+    const after = r.fromRealCalls ? await realCallSkillAverage(r.setterId, r.skillKey, r.completedAt!) : await skillAverage(r.setterId, r.skillKey, { since: r.completedAt! });
     if (after == null) continue; // no post-training calls yet → not measurable
     const baseline = Number(r.baselineScore);
     rows.push({
@@ -65,6 +67,7 @@ export async function getTrainingImpact(officeId: string): Promise<{ rows: Train
       after: Number(after.toFixed(1)),
       delta: Number((after - baseline).toFixed(1)),
       completedAt: r.completedAt!,
+      basis: r.fromRealCalls ? "real" : "practice",
     });
   }
   const avgDelta = rows.length ? Number((rows.reduce((a, r) => a + r.delta, 0) / rows.length).toFixed(1)) : null;

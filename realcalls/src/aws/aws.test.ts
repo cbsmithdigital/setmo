@@ -90,23 +90,45 @@ const RECORD: CallRecord = {
   startedAt: null, durationSeconds: 200, direction: "inbound", status: "graded", staff: { userId: "u-sam", firstName: "Sam", how: "greeting" }, usage: [],
   grade: { rubricId: "implant.v1", service: "IMPLANT", overall: 4.1, booked: true, skills: [{ key: "rapport", name: "Rapport", tier: "universal", score: 4.2, reasoning: "Warm with [CALLER]." }], wins: [], misses: [], phrases: [], coaching: null, nextScenario: null, narrative: null, outcome: { disposition: "booked", leadStates: [], primaryBlocker: "none", bookedQuality: null, recoverable: true, nextAction: null, transcriptQuality: "good" } },
 };
+const GRADED: CallRecord = { ...RECORD, grade: { ...RECORD.grade!, skills: [...RECORD.grade!.skills, { key: "discovery", name: "Discovery", tier: "service_specific", score: 3, reasoning: "Asked one question." }] } };
 const KEY: MaskKey = { version: 1, labels: { "[CALLER]": { kind: "CALLER", value: "Maria" } }, originals: [["Maria Gonzalez"]] };
 const TABLES = { calls: "Calls", keys: "Keys", audit: "Audit" };
 
-test("a graded call is written in one transaction: record, masked transcript, sealed key (its own table), staff numbers", async () => {
+test("a graded call is written in one transaction: record, masked transcript, sealed key (its own table), the staff member's day", async () => {
   const f = fakeDoc();
   const store = new DynamoStore(f.doc, TABLES, kmsSealer(fakeKms(), "k"));
-  await store.save(RECORD, { transcript: [{ speaker: "caller", text: "I'm [CALLER]." }], key: KEY, expiresAt: new Date("2027-01-03T15:00:00Z") });
+  await store.save(GRADED, { transcript: [{ speaker: "caller", text: "I'm [CALLER]." }], key: KEY, expiresAt: new Date("2027-01-03T15:00:00Z") });
   assert.equal(f.sent.length, 1);
   assert.equal(f.sent[0].name, "TransactWriteCommand");
-  const puts = (f.sent[0].input as TransactWriteCommand["input"]).TransactItems!.map((t) => t.Put!);
-  assert.deepEqual(puts.map((p) => `${p.TableName}:${(p.Item as { sk: string }).sk}`), ["Calls:RECORD", "Calls:TRANSCRIPT", "Keys:KEY", `Calls:${RECORD.receivedAt}#call-1`]);
+  const items = (f.sent[0].input as TransactWriteCommand["input"]).TransactItems!;
+  const puts = items.filter((t) => t.Put).map((t) => t.Put!);
+  assert.deepEqual(puts.map((p) => `${p.TableName}:${(p.Item as { sk: string }).sk}`), ["Calls:RECORD", "Calls:TRANSCRIPT", "Keys:KEY"]);
   assert.equal(puts[0].Item!.gsi1pk, "OFFICE#off-1");
   assert.equal(puts[0].Item!.gsi2pk, "STAFF#u-sam");
   assert.equal(puts[1].Item!.expiresAtEpoch, Math.floor(Date.parse("2027-01-03T15:00:00Z") / 1000));
-  const everythingButTheKey = JSON.stringify([puts[0], puts[1], puts[3]]);
-  assert.ok(!everythingButTheKey.includes("Maria") && !JSON.stringify(puts[2]).includes("Maria"), "a real value was written in the clear");
-  assert.deepEqual(puts[3].Item!.skills, { rapport: 4.2 });
+  assert.ok(!JSON.stringify(items.filter((t) => t.Put?.TableName !== "Keys")).includes("Maria") && !JSON.stringify(puts[2]).includes("Maria"), "a real value was written in the clear");
+  const day = items.find((t) => t.Update)!.Update!;
+  assert.deepEqual(day.Key, { pk: "TOTALS#cust-1", sk: "2026-12-04#off-1#u-sam" });
+  const v = day.ExpressionAttributeValues!;
+  assert.deepEqual([v[":n"], v[":o"], v[":day"]], [1, 4.1, "2026-12-04"]);
+  // Shared skills only: "discovery" (implant-only) would say what the caller phoned about.
+  assert.deepEqual(Object.values(day.ExpressionAttributeNames!).filter((n) => n.startsWith("skill_")), ["skill_rapport"]);
+});
+
+test("a manager's reassignment moves a graded call's numbers to the new person, in one transaction", async () => {
+  const f = fakeDoc();
+  const store = new DynamoStore(f.doc, TABLES, kmsSealer(fakeKms(), "k"));
+  const unmatched: CallRecord = { ...GRADED, staff: { userId: null, firstName: null, how: "none" } };
+  const updated = await store.assignStaff(unmatched, { userId: "u-kim", firstName: "Kim", how: "manual" });
+  assert.equal(updated.staff.userId, "u-kim");
+  const items = (f.sent[0].input as TransactWriteCommand["input"]).TransactItems!;
+  const moves = items.filter((t) => t.Update).map((t) => [t.Update!.Key!.sk, t.Update!.ExpressionAttributeValues![":n"], t.Update!.ExpressionAttributeValues![":o"]]);
+  assert.deepEqual(moves, [["2026-12-04#off-1#-", -1, -4.1], ["2026-12-04#off-1#u-kim", 1, 4.1]]);
+  assert.equal(items.find((t) => t.Put)!.Put!.Item!.gsi2pk, "STAFF#u-kim");
+  // Same person again, or a call that wasn't graded: just the record.
+  await store.assignStaff(updated, { userId: "u-kim", firstName: "Kim", how: "manual" });
+  await store.assignStaff({ ...unmatched, status: "skipped", grade: undefined }, { userId: "u-kim", firstName: "Kim", how: "manual" });
+  assert.deepEqual(f.sent.slice(1).map((s) => s.name), ["PutCommand", "PutCommand"]);
 });
 
 test("past the keep window the transcript and key read as gone, even before TTL deletes them", async () => {
