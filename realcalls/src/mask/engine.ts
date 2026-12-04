@@ -12,11 +12,10 @@ import type { Turn, Kind, MaskOptions, MaskResult, MaskKey, CallerDetails, KeepL
 import { fold, labelRe, neutralizeLabels, phraseRe, wordsOf, TIME_WORDS, DIGIT_WORDS } from "./text";
 import {
   Work, claimPhrase, keepPhrase, claimLiteral, emailRules, dateRules, addressRules, cueRules, numberRules,
-  alnumIdRules, spelledRules, introRules, nameParts, digitsOf,
+  alnumIdRules, spelledRules, introRules, nameParts, digitsOf, answerRules, nameAnswerRules, PRECEDENCE,
 } from "./rules";
+export { PRECEDENCE };
 
-/** When two details overlap they become one, labeled by the stronger kind. */
-export const PRECEDENCE: Kind[] = ["CALLER", "CARD", "ID", "PHONE", "EMAIL", "ADDRESS", "DATE", "PERSON"];
 
 /** Comprehend's entity types. Anything not listed (SSN, DRIVER_ID, PASSPORT_NUMBER,
  *  BANK_ACCOUNT_NUMBER, PIN, USERNAME, PASSWORD...) is masked as an ID. Ages and
@@ -109,16 +108,11 @@ function subtract(s: number, e: number, kept: { start: number; end: number }[], 
   return pieces.filter(([a, b]) => (text.slice(a, b).match(/[\p{L}\p{N}]/gu) ?? []).length >= 2);
 }
 
-/** Adds a detected detail, merging with anything it overlaps (the union is masked). */
-function mergeSpan(w: Work, start: number, end: number, kind: Kind) {
-  const over = w.spans.filter((s) => s.start < end && start < s.end);
-  if (!over.length) return w.claim(start, end, kind);
-  const ns = Math.min(start, ...over.map((s) => s.start));
-  const ne = Math.max(end, ...over.map((s) => s.end));
-  const k = [kind, ...over.map((s) => s.kind)].sort((a, b) => PRECEDENCE.indexOf(a) - PRECEDENCE.indexOf(b))[0];
-  for (const s of over) w.spans.splice(w.spans.indexOf(s), 1);
-  w.spans.push({ start: ns, end: ne, kind: k });
-  return true;
+/** A name learned in the call counts everywhere in it ("I'm Linda Park" … "Thanks, Linda"). */
+function propagateNames(works: Work[], caseAware: boolean) {
+  const learned = new Set<string>();
+  for (const w of works) for (const s of w.spans) if (s.kind === "PERSON") for (const p of nameParts(w.orig.slice(s.start, s.end))) learned.add(p);
+  for (const w of works) for (const p of learned) claimPhrase(w, p, "PERSON", caseAware);
 }
 
 async function applyDetector(works: Work[], texts: string[], opts: MaskOptions) {
@@ -141,7 +135,7 @@ async function applyDetector(works: Work[], texts: string[], opts: MaskOptions) 
       const e = Math.min(ent.end, ts + texts[i].length) - ts;
       if (e <= s) return;
       if (kind === "DATE" && timeOnly(w.folded.slice(s, e))) return;
-      for (const [a, b] of subtract(s, e, w.kept, w.orig)) mergeSpan(w, a, b, kind);
+      for (const [a, b] of subtract(s, e, w.kept, w.orig)) w.claimMerge(a, b, kind);
     });
   }
 }
@@ -246,18 +240,23 @@ export async function maskCall(turns: Turn[], opts: MaskOptions = {}): Promise<M
     numberRules(w);
     alnumIdRules(w);
   }
+  // answers in the next turn ("And your birthday?" / "July fourth, nineteen seventy")
+  works.forEach((w, i) => i > 0 && answerRules(works[i - 1].folded, w));
   // 3. the practice's own people and names
   const keep = keepPhrases(opts.keep);
   for (const w of works) for (const p of keep) keepPhrase(w, p);
   // 4. names said in the call
-  for (const w of works) {
+  works.forEach((w, i) => {
     spelledRules(w, caller.parts);
     introRules(w, caseAware);
-  }
+    if (i > 0) nameAnswerRules(works[i - 1].folded, w, caseAware);
+  });
   // 5. the detector (throws if it fails: the call waits and is retried, never graded unmasked)
   if (opts.detector) await applyDetector(works, texts, opts);
+  // 6. every name found, masked everywhere it's said
+  propagateNames(works, caseAware);
 
-  // 6. labels
+  // 7. labels
   const labeler = new Labeler(caller);
   const counts: Partial<Record<Kind, number>> = {};
   const originals: string[][] = [];

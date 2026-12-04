@@ -6,6 +6,7 @@
 import { maskCall } from "../mask/engine";
 import type { PiiDetector, Turn } from "../mask/types";
 import { finalizeGrade, gradeCall, triageCall } from "../grade/grader";
+import { assignRoles, splitSpeakers } from "../grade/speakers";
 import type { ModelClient, Usage } from "../grade/model";
 import { checkFilters, matchStaff, monthOf } from "./rules";
 import type { CallMeta, CallRecord, CallStore, CustomerSettings, StaffMember } from "./types";
@@ -51,18 +52,25 @@ export async function processCall(
   }
 
   const office = settings.offices.find((o) => o.id === meta.officeId) ?? null;
-  const masked = await maskCall(turns, {
+  const practiceNames = [...settings.practiceNames, ...settings.offices.map((o) => o.name)];
+  let masked = await maskCall(turns, {
     caller: meta.caller,
     keep: {
       staff: roster.map((s) => `${s.firstName} ${s.lastName}`.trim()),
-      practice: [...settings.practiceNames, ...settings.offices.map((o) => o.name)],
+      practice: practiceNames,
       doctors: settings.doctorNames,
     },
     detector: deps.detector,
     language: meta.language ?? "en",
   });
 
+  // Speakers: a transcription service's labels become staff / caller; a
+  // transcript with no speakers is split by Claude Haiku, on the masked text.
   const usage: Usage[] = [];
+  masked = { ...masked, turns: assignRoles(masked.turns, { direction: meta.direction, practiceNames }) };
+  const split = await splitSpeakers(deps.model, masked, { practiceName: office?.name ?? settings.practiceNames[0] ?? null, direction: meta.direction });
+  masked = split.result;
+  if (split.usage) usage.push(split.usage);
   const { triage, usage: tu } = await triageCall(deps.model, {
     turns: masked.turns,
     services: settings.services,

@@ -1,0 +1,36 @@
+// The inbox: raw calls waiting to be processed (and recordings waiting for
+// Transcribe), in the KMS-encrypted, unversioned bucket that expires objects
+// after a day. A processed call's object is deleted right away.
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, type S3Client } from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import type { Turn } from "../mask/types";
+import type { CallMeta } from "../pipeline/types";
+
+/** What intake writes and the processor reads. */
+export type RawCall = { meta: CallMeta; turns: Turn[] };
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type S3Like = { send(command: PutObjectCommand | GetObjectCommand | DeleteObjectCommand): Promise<any> };
+
+export const inboxKey = (customerId: string, callId: string) => `calls/${customerId}/${callId}.json`;
+
+export function makeInbox(s3: S3Like, bucket: string) {
+  return {
+    async put(key: string, call: RawCall): Promise<void> {
+      await s3.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: JSON.stringify(call), ContentType: "application/json" }));
+    },
+    async get(key: string): Promise<RawCall> {
+      const r = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+      return JSON.parse(await r.Body.transformToString("utf-8")) as RawCall;
+    },
+    async delete(key: string): Promise<void> {
+      await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+    },
+  };
+}
+export type Inbox = ReturnType<typeof makeInbox>;
+
+/** A presigned PUT for a recording (5 minutes). Needs a real S3 client. */
+export function presignRecordingPut(s3: S3Client, bucket: string, key: string, contentType: string): Promise<string> {
+  return getSignedUrl(s3, new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: contentType }), { expiresIn: 300 });
+}

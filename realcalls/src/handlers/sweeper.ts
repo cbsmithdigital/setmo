@@ -1,6 +1,10 @@
-// Daily: deletes what's past its keep window that TTL hasn't caught yet
-// (transcripts, keys), empties stale inbox objects, and (later) polls sources
-// for calls their webhooks missed (CallRail's post-call webhook isn't retried).
+// Daily. DynamoDB's TTL deletes transcripts and keys within about two days of
+// their keep window, the viewer refuses anything past it in the meantime, and
+// the inbox bucket expires objects after a day, so nothing needs sweeping yet.
+// Later: polling sources for calls their webhooks missed (CallRail's post-call
+// webhook isn't retried).
+import { log } from "./shared";
+
 export async function handler(): Promise<void> {
-  throw new Error("sweeper isn't built yet");
+  log("info", "sweep: nothing to do (TTL and bucket expiry handle deletion)");
 }

@@ -25,4 +25,33 @@ By default, some AWS AI services (Transcribe, Comprehend) may keep content to im
 3. New accounts sometimes start with low limits. If **Service Quotas** shows a small requests-per-minute or tokens-per-minute limit for these models, request an increase.
 
 ## 5. Give the build deploy access
-Once 1–4 are done, tell Claude. It will send the exact steps for a deploy login (IAM Identity Center, with a permission set limited to deploying the box) and for installing the AWS command-line tool on the build computer. Don't share the root login or create long-lived access keys for the root user.
+This sets up a sign-in that hands out short-lived logins. Claude can deploy from this computer, but only after you approve each sign-in in your browser. Nobody types or stores a password or access key. Don't share the root login, and don't create access keys for it.
+
+**a. Turn on IAM Identity Center** (in us-east-1):
+1. Open **IAM Identity Center** and click **Enable**. Your organization from step 3 makes this an organization instance.
+2. **Settings → Authentication:** require multi-factor authentication every time someone signs in.
+3. **Users → Add user:** your name and work email. You'll get an email to set a password and add MFA.
+4. Copy the **AWS access portal URL** from the dashboard (it looks like `https://d-xxxxxxxxxx.awsapps.com/start`). Claude will need it.
+
+**b. Two permission sets** (Permission sets → Create permission set):
+1. **Admin:** predefined policy **AdministratorAccess**, session length 4 hours. It's used once, to prepare the account for deploys (CDK "bootstrap").
+2. **RealCallsDeploy:** custom permissions with this inline policy, session length 4 hours. It can only deploy through the roles bootstrap creates:
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       { "Effect": "Allow", "Action": "sts:AssumeRole", "Resource": "arn:aws:iam::*:role/cdk-*" },
+       { "Effect": "Allow", "Action": ["cloudformation:DescribeStacks", "cloudformation:DescribeStackEvents", "cloudformation:GetTemplate"], "Resource": "*" },
+       { "Effect": "Allow", "Action": "ssm:GetParameter", "Resource": "arn:aws:ssm:us-east-1:*:parameter/cdk-bootstrap/*" }
+     ]
+   }
+   ```
+
+**c. Assign them:** AWS accounts → select the account → **Assign users or groups** → your user → both permission sets.
+
+**d. The command-line tool on this computer:** install the **AWS CLI v2** for Windows (Amazon's MSI installer, `AWSCLIV2.msi`). Or tell Claude to install it.
+
+**e. Then tell Claude** the portal URL and the 12-digit account ID (top right of the console). Claude will:
+1. set up two sign-in profiles (`aws configure sso`); each sign-in opens your browser for you to approve
+2. run the one-time bootstrap with the Admin profile
+3. deploy the box with the RealCallsDeploy profile, with your OK, and the email that should get alarms

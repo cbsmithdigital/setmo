@@ -23,7 +23,8 @@ export type CustomerSettings = {
   /** Graded calls allowed per calendar month (UTC), or null for no cap. */
   monthlyCap: number | null;
   filters: { lines: string[]; newCallersOnly: boolean; minSeconds: number };
-  offices: { id: string; name: string; offerFraming?: string | null; lines?: string[] }[];
+  /** Each office, with the ids sources use for it (GHL location, CallRail company). */
+  offices: { id: string; name: string; offerFraming?: string | null; lines?: string[]; ghlLocationId?: string | null; callrailCompanyId?: string | null }[];
   /** Left unmasked: the practice's names and its doctors. */
   practiceNames: string[];
   doctorNames: string[];
@@ -61,7 +62,8 @@ export type CallMeta = {
   language?: Language;
 };
 
-export type StaffMatch = { userId: string | null; firstName: string | null; how: "phone_user" | "line" | "greeting" | "none" };
+/** How the call was tied to a staff member ("manual": a manager assigned it). */
+export type StaffMatch = { userId: string | null; firstName: string | null; how: "phone_user" | "line" | "greeting" | "manual" | "none" };
 
 export type FilterReason = "too_short" | "not_a_tracked_line" | "returning_caller" | "monthly_cap";
 

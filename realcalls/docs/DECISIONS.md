@@ -4,6 +4,22 @@ Newest first. "Adam" entries are the product owner's calls. The others are engin
 
 ## 2026-12-04
 
+- **Masking reads conversations, not lines:**
+  - A turn that ends by asking for a birthday, number, ID, email or name makes the start of the next turn an answer to mask.
+  - Any name found (by rules or the detector) is masked everywhere it's said in the call.
+  - Overlapping finds merge into one label.
+  - These came from the role-play corpus, which is now a standing test suite: every miss found later becomes a new case.
+- **Flat transcripts are split after masking,** by Claude Haiku, never before: the splitter only ever sees labels. A split that changes any word is discarded.
+- **Credentials reach the box as SHA-256 hashes only:** integrator API keys and GHL/CallRail webhook secrets. SetMo shows a key once when it's made. The box can check a key but can't recover it.
+- **Intake refuses a customer without a BAA before storing anything,** and the pipeline checks again.
+- **Viewer:**
+  - names on screen within the window (if allowed)
+  - labels within the window when names are off
+  - plain words after the window
+  - Lists never carry names.
+  - Every view and assignment is logged (6 years).
+- **SetMo's numbers are hourly batches per staff member,** cleared only once SetMo accepts them. They carry no call ids, outcomes, call types or times.
+
 - **Infrastructure as code: AWS CDK in TypeScript** (`infra/`), checked on every synth by cdk-nag's HIPAA Security and AWS Solutions packs (cdk-nag v3, CDK's Validations API). Deliberate exceptions carry reasons in the code:
   - **No VPC for the functions.** They reach only AWS service endpoints over TLS with SigV4, plus SetMo over HTTPS. A VPC with the interface endpoints these services need would add about $100/mo fixed with no reduction in data exposure. Revisit if a customer requires it.
   - **No point-in-time recovery on the tables.** It would keep deleted transcripts 35 days; AWS Backup keeps 7.

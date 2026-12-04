@@ -32,12 +32,28 @@ Update this file whenever the build moves. It's the first thing to read when pic
 - [x] Grader `src/grade`: quick check + grade on Bedrock, rubrics copied from SetMo, privacy-check leftovers masked and notes scrubbed. 5 tests with a stand-in model.
 - [x] Pipeline core `src/pipeline`: BAA gate, filters, staff matching, `processCall` (dependency-injected). 6 tests with an in-memory store: nothing real reaches a model, the kept transcript is masked, and its key restores it exactly.
 - [x] Infrastructure `infra/` (CDK). `pnpm synth` is clean under cdk-nag's HIPAA Security and AWS Solutions packs: 130 resources. Deliberate exceptions are acknowledged with reasons in `infra/nag.ts` and next to resources in `infra/stack.ts`.
-- [ ] AWS adapters `src/aws`: Comprehend detector (chunked under its 100 KB limit), DynamoDB store, KMS envelope for keys, Transcribe start/finish, S3 presign
-- [ ] Lambda handlers `src/handlers`: stubs with written specs exist (intake, processor, transcribe-done, viewer, sync, notifier, sweeper); build them on the adapters
-- [ ] Intake: uploads, Calls API, GHL moved in (no customer GHL calls exist, so nothing to migrate)
-- [ ] Per-customer counting, monthly cap + alert, BAA gate, auto-delete, access log
-- [ ] Role-play test calls with planted fake names, numbers and dates; masking misses fixed before any real call
-- [ ] First deploy to the new account; confirm the open questions below
+- [x] AWS adapters `src/aws`, tested against stand-in AWS clients:
+  - Comprehend detector (chunked under 100 KB, code-point offsets)
+  - DynamoDB store (one transaction per graded call; key in its own table; expiry honored on read)
+  - KMS envelope (call id bound as context)
+  - S3 inbox + presign, SQS, cached secrets
+- [x] Speakers `src/grade/speakers.ts`: transcription labels become staff / caller; flat transcripts are split by Claude Haiku on the masked text, and the split is verified.
+- [x] Handlers (`src/handlers`), built and tested:
+  - **intake:** Calls API + GHL push; BAA gate; office resolution; de-dupe with release on failure
+  - **processor:** partial-batch failures
+  - **sync:** HMAC, five-minute window, credential hashes only
+  - **viewer:** ES256 pass with MFA and age check; office/staff scoping; names on screen / labels / plain words; audit log; manager assignment
+  - **notifier:** hourly staff-level numbers, HMAC; cleared only when SetMo accepts
+  - **sweeper:** no-op; TTL and bucket expiry do the deleting
+- [x] Role-play calls with planted fake details (`src/mask/corpus.test.ts`): 9 calls, English and Spanish, spoken numbers, emails, birthdays, IDs, answers in the next turn, an all-lowercase transcript. They found and fixed four misses:
+  1. "born" without "on"
+  2. answers in the next turn
+  3. a name learned mid-call
+  4. partly-claimed spoken emails
+- [ ] Recordings: `/v1/uploads` (presigned PUT) → Transcribe → transcribe-done → queue (stub answers 501)
+- [ ] CallRail (Phase 3)
+- [ ] Monthly cap alert email to the customer (counting and the cap itself are built)
+- [ ] First deploy to the new account; confirm the open questions below; run the role-play calls through real Comprehend
 
 ### Phase 2: screens (~1 week)
 - [ ] SetMo: real-call settings + BAA record per account (Platform → account → Real calls)
@@ -77,5 +93,7 @@ Update this file whenever the build moves. It's the first thing to read when pic
   - Adam approved building.
   - Masking engine committed (ff7705f).
   - Grader + rubric export + docs (21ba835).
-  - Pipeline core + CDK infrastructure; synth clean under the HIPAA rules.
+  - Pipeline core + CDK infrastructure; synth clean under the HIPAA rules (d80615d).
+  - AWS adapters, speakers, the Calls API + GHL intake, sync, viewer, processor, notifier, the role-play corpus, and AWS-SETUP step 5 (deploy access). 53 tests.
+  - Adam is setting up the AWS account on 2026-12-05.
 - **2026-12-03:** Locked-box plan proposed and costed.

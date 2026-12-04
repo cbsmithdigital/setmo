@@ -10,6 +10,9 @@ import {
 
 export type Span = { start: number; end: number; kind: Kind };
 
+/** When two details overlap they become one, labeled by the stronger kind. */
+export const PRECEDENCE: Kind[] = ["CALLER", "CARD", "ID", "PHONE", "EMAIL", "ADDRESS", "DATE", "PERSON"];
+
 const BLANK = "\u0000";
 
 /** One turn while it's being masked. */
@@ -44,6 +47,23 @@ export class Work {
     if (end <= start || !this.free(start, end)) return false;
     this.spans.push({ start, end, kind });
     this.blank(start, end);
+    return true;
+  }
+  /** Like claim, but a stretch overlapping details already claimed merges with
+   *  them into one (the union is masked, labeled by the stronger kind). */
+  claimMerge(start: number, end: number, kind: Kind) {
+    const o = this.orig;
+    while (start < end && /[\s.,;:!?'"\-)]/.test(o[start])) start++;
+    while (end > start && /[\s.,;:!?'"\-(]/.test(o[end - 1])) end--;
+    if (end <= start) return false;
+    const over = this.spans.filter((s) => s.start < end && start < s.end);
+    if (!over.length) return this.claim(start, end, kind);
+    const ns = Math.min(start, ...over.map((s) => s.start));
+    const ne = Math.max(end, ...over.map((s) => s.end));
+    const k = [kind, ...over.map((s) => s.kind)].sort((a, b) => PRECEDENCE.indexOf(a) - PRECEDENCE.indexOf(b))[0];
+    for (const s of over) this.spans.splice(this.spans.indexOf(s), 1);
+    this.spans.push({ start: ns, end: ne, kind: k });
+    this.blank(ns, ne);
     return true;
   }
   /** Marks a stretch as never to be masked (the practice's people and names). */
@@ -262,42 +282,103 @@ export function alnumIdRules(w: Work) {
 // numbers, number words and single letters that follows, however it's said.
 const CUES: { re: RegExp; kind: Kind }[] = [
   { re: /\b(?:member|subscriber|policy|group|account|license|medicaid|medicare|card|id|insurance)\s+(?:id|number|no|#)\b|\bsocial(?:\s+security)?(?:\s+number)?\b|\bssn\b|\bnumero\s+de\s+(?:miembro|poliza|grupo|seguro|cuenta|tarjeta)\b|\bseguro\s+social\b/g, kind: "ID" },
-  { re: /\b(?:date\s+of\s+birth|birth\s?date|birthday|dob|born\s+on|fecha\s+de\s+nacimiento|naci\s+el|nacio\s+el|cumpleanos)\b/g, kind: "DATE" },
+  { re: /\b(?:date\s+of\s+birth|birth\s?date|birthday|dob|born(?:\s+(?:on|in))?|fecha\s+de\s+nacimiento|naci\s+el|nacio\s+el|cumpleanos)\b/g, kind: "DATE" },
   { re: /\b(?:phone\s+number|my\s+number|cell(?:\s+(?:phone|number))?|call\s+me(?:\s+back)?\s+at|reach\s+me\s+at|best\s+number|call\s?back\s+number|numero\s+de\s+telefono|mi\s+numero|celular|telefono)\b/g, kind: "PHONE" },
 ];
 const FILLER = new Set(["is", "it's", "its", "it", "um", "uh", "es", "number", "numero", "the", "my", "would", "be", "should", "that's", "at", "es:", ":", "#", "-"]);
 const RUN_WORDS = new Set([...Object.keys(DIGIT_WORDS), ...NUMBER_WORDS, "double", "triple", "dash", "hyphen", "slash", "and"]);
 const DOB_WORDS = new Set([...MONTHS, ...MONTH_ABBR, ...ORDINAL_WORDS.flatMap((o) => o.split(" ")), "of", "de", "del"]);
 
+/** From token k: skip fillers, then claim the run of numbers, number words and
+ *  single letters (plus month and ordinal words for dates) that follows. */
+function claimRun(w: Work, toks: Tok[], k: number, kind: Kind, fillers: Set<string>, maxFillers: number): boolean {
+  for (let skipped = 0; k < toks.length && skipped < maxFillers && fillers.has(toks[k].t); skipped++) k++;
+  const run: Tok[] = [];
+  for (; k < toks.length; k++) {
+    const t = toks[k].t;
+    const prev = run[run.length - 1];
+    if (prev) {
+      const gap = w.f.slice(prev.e, toks[k].s);
+      if (gap.length > 3 || !/^[\s,.\-()/]*$/.test(gap)) break;
+    }
+    const ordinal = /^(?:st|nd|rd|th)$/.test(t) && prev && /^\d+$/.test(prev.t) && prev.e === toks[k].s; // "3rd"
+    const ok = /^\d+$/.test(t) || RUN_WORDS.has(t) || /^[a-z]$/.test(t) || (/\d/.test(t) && /^[a-z0-9]+$/.test(t)) || (kind === "DATE" && (DOB_WORDS.has(t) || ordinal));
+    if (!ok) break;
+    if (t === "and" && kind !== "PHONE") break;
+    run.push(toks[k]);
+  }
+  while (run.length && ["and", "dash", "of", "de", "del"].includes(run[run.length - 1].t)) run.pop();
+  if (!run.length) return false;
+  const text = w.f.slice(run[0].s, run[run.length - 1].e);
+  if (run.length < 2 && !(text.length >= 4 && /\d/.test(text))) return false;
+  return w.claim(run[0].s, run[run.length - 1].e, kind);
+}
+
 export function cueRules(w: Work) {
   const toks = tokens(w.f);
   for (const { re, kind } of CUES) {
     for (const m of w.f.matchAll(re)) {
       const cueEnd = m.index! + m[0].length;
-      let k = toks.findIndex((t) => t.s >= cueEnd);
-      if (k < 0) continue;
-      for (let skipped = 0; k < toks.length && skipped < 3 && FILLER.has(toks[k].t); skipped++) k++;
-      const run: Tok[] = [];
-      for (; k < toks.length; k++) {
-        const t = toks[k].t;
-        const prev = run[run.length - 1];
-        if (prev) {
-          const gap = w.f.slice(prev.e, toks[k].s);
-          if (gap.length > 3 || !/^[\s,.\-()/]*$/.test(gap)) break;
-        }
-        const ordinal = /^(?:st|nd|rd|th)$/.test(t) && prev && /^\d+$/.test(prev.t) && prev.e === toks[k].s; // "3rd"
-        const ok = /^\d+$/.test(t) || RUN_WORDS.has(t) || /^[a-z]$/.test(t) || (/\d/.test(t) && /^[a-z0-9]+$/.test(t)) || (kind === "DATE" && (DOB_WORDS.has(t) || ordinal));
-        if (!ok) break;
-        if (t === "and" && kind !== "PHONE") break;
-        run.push(toks[k]);
-      }
-      while (run.length && ["and", "dash", "of", "de", "del"].includes(run[run.length - 1].t)) run.pop();
-      if (!run.length) continue;
-      const text = w.f.slice(run[0].s, run[run.length - 1].e);
-      if (run.length < 2 && !(text.length >= 4 && /\d/.test(text))) continue;
-      w.claim(run[0].s, run[run.length - 1].e, kind);
+      const k = toks.findIndex((t) => t.s >= cueEnd);
+      if (k >= 0) claimRun(w, toks, k, kind, FILLER, 3);
     }
   }
+}
+
+// ---- answers in the next turn ("And your birthday?" / "July fourth, nineteen seventy") ----
+
+/** What a turn ends by asking for, if anything. Most specific first. */
+const ASKS: { re: RegExp; kind: Kind | "NAME" }[] = [
+  { re: /(?:member|subscriber|policy|group|insurance|id)\s+(?:id|number|#)|social(?:\s+security)?(?:\s+number)?|last\s+four|ssn|numero\s+de\s+(?:miembro|poliza|seguro)/, kind: "ID" },
+  { re: /date\s+of\s+birth|birth\s?date|birthday|dob|born|fecha\s+de\s+nacimiento|cumpleanos/, kind: "DATE" },
+  { re: /e-?mail(?:\s+address)?|correo(?:\s+electronico)?/, kind: "EMAIL" },
+  { re: /phone(?:\s+number)?|number|cell(?:\s+(?:phone|number))?|reach\s+you|call\s+you\s+back(?:\s+at)?|telefono|numero/, kind: "PHONE" },
+  { re: /your\s+name|who\s+am\s+i\s+speaking\s+(?:with|to)|who\s+do\s+i\s+have|first\s+name|last\s+name|spell\s+(?:that|it)|su\s+nombre|tu\s+nombre/, kind: "NAME" },
+];
+export function trailingAsk(folded: string): Kind | "NAME" | null {
+  const tail = folded.replace(/[\s?.!,]+$/, "").slice(-80);
+  for (const { re, kind } of ASKS) if (new RegExp(`(?:${re.source})$`).test(tail)) return kind;
+  return null;
+}
+
+const ANSWER_FILLER = new Set(["sure", "yes", "yeah", "yep", "ok", "okay", "um", "uh", "its", "it's", "it", "is", "my", "that's", "thats", "si", "claro", "es", "el", "la", "so", "oh", "well", "the", "of", "course"]);
+
+/** Claims the answer at the start of `next` to what `prev` asked for (numbers, dates, IDs, emails). */
+export function answerRules(prevFolded: string, next: Work) {
+  const kind = trailingAsk(prevFolded);
+  if (!kind || kind === "NAME") return;
+  if (kind === "EMAIL") {
+    // Read the unblanked text: part of the address may already be claimed
+    // ("two at gmail dot com"); claimMerge joins the rest to it.
+    const toks = tokens(next.folded);
+    let k = 0;
+    for (let skipped = 0; k < toks.length && skipped < 5 && ANSWER_FILLER.has(toks[k].t); skipped++) k++;
+    if (k >= toks.length) return;
+    const from = toks[k].s;
+    const rest = next.folded.slice(from, from + 120);
+    const end = rest.match(DOMAIN_END);
+    if (end && /(?:\s(?:at|arroba)\s|@)/.test(rest.slice(0, end.index! + 1))) next.claimMerge(from, from + end.index! + end[0].length, "EMAIL");
+    return;
+  }
+  claimRun(next, tokens(next.f), 0, kind, ANSWER_FILLER, 5);
+}
+
+/** A name given in answer to "your name?" (properly-cased transcripts only). */
+export function nameAnswerRules(prevFolded: string, next: Work, caseAware: boolean) {
+  if (!caseAware || trailingAsk(prevFolded) !== "NAME") return;
+  const toks = tokens(next.f);
+  let k = 0;
+  for (let skipped = 0; k < toks.length && skipped < 5 && ANSWER_FILLER.has(toks[k].t); skipped++) k++;
+  if (k >= toks.length) return;
+  CAP_WORDS.lastIndex = toks[k].s;
+  const m = CAP_WORDS.exec(next.o);
+  if (!m) return;
+  let len = 0;
+  for (const word of m[0].split(/\s+/)) {
+    if (NOT_A_NAME.has(fold(word).replace(/'s$/, ""))) break;
+    len += (len ? 1 : 0) + word.length;
+  }
+  if (len) next.claim(toks[k].s, toks[k].s + len, "PERSON");
 }
 
 // ---- names said in the call (beyond the caller's, which the details give us) ----
