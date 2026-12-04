@@ -11,7 +11,8 @@ import { z } from "zod";
 import type { CallerDetails, Turn } from "../mask/types";
 import type { CallMeta, CustomerSettings, Direction, Source } from "../pipeline/types";
 import { lineKey } from "../pipeline/rules";
-import { inboxKey, type Inbox } from "../aws/inbox";
+import { inboxKey, pendingKey, type Inbox } from "../aws/inbox";
+import { AUDIO_TYPES, recordingKey } from "../aws/transcribe";
 import type { Queue } from "../aws/queue";
 import { awsDeps } from "../aws/deps";
 import { bearer, errorName, header, json, log, notBuilt, safeEqual, sha256hex } from "./shared";
@@ -24,8 +25,10 @@ export type IntakeDeps = {
     claimExternalId(customerId: string, source: string, externalId: string, callId: string): Promise<{ status: "new" } | { status: "seen"; callId: string }>;
     releaseExternalId(customerId: string, source: string, externalId: string): Promise<void>;
   };
-  inbox: Pick<Inbox, "put">;
+  inbox: Pick<Inbox, "put" | "putJson">;
   queue: Pick<Queue, "send">;
+  /** A presigned PUT for a recording (5 minutes). */
+  presign: (key: string, contentType: string) => Promise<string>;
   now?: () => Date;
 };
 
@@ -56,7 +59,8 @@ type Incoming = {
   phoneSystemUserId?: string | null;
   firstCall?: boolean;
   caller?: CallerDetails;
-  language: "en" | "es";
+  /** Unset for a recording: Transcribe picks English or Spanish. */
+  language?: "en" | "es";
   turns: Turn[];
 };
 
@@ -88,7 +92,18 @@ export function resolveOffice(settings: CustomerSettings, input: Pick<Incoming, 
   return settings.offices.length === 1 ? settings.offices[0] : "ambiguous";
 }
 
-async function accept(d: IntakeDeps, customerId: string, source: Source, input: Incoming): Promise<APIGatewayProxyResult> {
+/**
+ * The steps every intake path shares: BAA gate, office, de-dupe claim. Then
+ * `store` writes the call (inbox + queue, or pending recording + upload link);
+ * if it fails, the claim is released so the source's retry isn't a duplicate.
+ */
+async function admit(
+  d: IntakeDeps,
+  customerId: string,
+  source: Source,
+  input: Omit<Incoming, "turns"> & { turns?: Turn[] },
+  store: (meta: CallMeta) => Promise<APIGatewayProxyResult>,
+): Promise<APIGatewayProxyResult> {
   const settings = await d.store.getSettings(customerId);
   if (!settings?.baaSignedAt || !settings.enabled) return json(403, { error: "Real-call grading isn't turned on for this account" });
   const office = resolveOffice(settings, input);
@@ -101,7 +116,7 @@ async function accept(d: IntakeDeps, customerId: string, source: Source, input: 
 
   try {
     const now = d.now?.() ?? new Date();
-    const meta: CallMeta = {
+    return await store({
       callId,
       customerId,
       officeId: office.id,
@@ -109,23 +124,49 @@ async function accept(d: IntakeDeps, customerId: string, source: Source, input: 
       externalId: input.externalId,
       receivedAt: now.toISOString(),
       startedAt: input.startedAt ?? null,
-      durationSeconds: input.durationSeconds ?? estimateSeconds(input.turns),
+      durationSeconds: input.durationSeconds ?? (input.turns ? estimateSeconds(input.turns) : 0),
       direction: input.direction,
       practiceLine: input.practiceLine ?? null,
       phoneSystemUserId: input.phoneSystemUserId ?? null,
       firstCall: input.firstCall ?? null,
       caller: input.caller,
       language: input.language,
-    };
-    const key = inboxKey(customerId, callId);
-    await d.inbox.put(key, { meta, turns: input.turns });
-    await d.queue.send({ customerId, callId, inboxKey: key });
-    log("info", "call accepted", { callId, source });
-    return json(202, { callId });
+    });
   } catch (e) {
     await d.store.releaseExternalId(customerId, source, input.externalId).catch(() => undefined);
     throw e;
   }
+}
+
+/** A call with its transcript: into the inbox, onto the queue. */
+function accept(d: IntakeDeps, customerId: string, source: Source, input: Incoming): Promise<APIGatewayProxyResult> {
+  return admit(d, customerId, source, input, async (meta) => {
+    const key = inboxKey(customerId, meta.callId);
+    await d.inbox.put(key, { meta, turns: input.turns });
+    await d.queue.send({ customerId, callId: meta.callId, inboxKey: key });
+    log("info", "call accepted", { callId: meta.callId, source });
+    return json(202, { callId: meta.callId });
+  });
+}
+
+const UploadBody = CallBody.omit({ transcript: true }).extend({ contentType: z.string().max(40), language: z.enum(["en", "es"]).optional() });
+
+/** POST /v1/uploads: the call's details now, the recording next (a presigned PUT, 5 minutes). */
+async function uploads(d: IntakeDeps, event: APIGatewayProxyEvent): Promise<APIGatewayProxyResult> {
+  const key = bearer(event.headers);
+  const customerId = key ? await d.store.customerForApiKey(sha256hex(key)) : null;
+  if (!customerId) return json(401, { error: "Missing or unknown API key" });
+  const parsed = UploadBody.safeParse(parseJson(event.body));
+  if (!parsed.success) return json(422, { error: "Check the fields", issues: parsed.error.issues.map((i) => ({ path: i.path.join("."), code: i.code })) });
+  const type = AUDIO_TYPES[parsed.data.contentType.toLowerCase()];
+  if (!type) return json(422, { error: "Upload an mp3, wav, m4a, ogg, webm or flac recording" });
+  return admit(d, customerId, "upload", parsed.data, async (meta) => {
+    const recKey = recordingKey(customerId, meta.callId, type.ext);
+    await d.inbox.putJson(pendingKey(customerId, meta.callId), { meta, recordingKey: recKey });
+    const uploadUrl = await d.presign(recKey, parsed.data.contentType.toLowerCase());
+    log("info", "upload ready", { callId: meta.callId });
+    return json(200, { callId: meta.callId, uploadUrl, method: "PUT", headers: { "content-type": parsed.data.contentType.toLowerCase() }, expiresIn: 300 });
+  });
 }
 
 async function callsApi(d: IntakeDeps, event: APIGatewayProxyEvent): Promise<APIGatewayProxyResult> {
@@ -183,7 +224,7 @@ export function makeIntake(getDeps: () => IntakeDeps) {
         if (source === "callrail") return notBuilt("CallRail");
         return json(404, { error: "Unknown source" });
       }
-      if (route === "POST /v1/uploads") return notBuilt("Recording uploads");
+      if (route === "POST /v1/uploads") return await uploads(d, event);
       return json(404, { error: "Not found" });
     } catch (e) {
       log("error", "intake failed", { error: errorName(e) });

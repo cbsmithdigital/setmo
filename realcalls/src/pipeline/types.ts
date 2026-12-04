@@ -67,7 +67,7 @@ export type StaffMatch = { userId: string | null; firstName: string | null; how:
 
 export type FilterReason = "too_short" | "not_a_tracked_line" | "returning_caller" | "monthly_cap";
 
-export type CallStatus = "rejected" | "filtered" | "skipped" | "graded";
+export type CallStatus = "rejected" | "filtered" | "skipped" | "graded" | "failed";
 
 /** What's stored about every call: no call words, only ids, statuses, counts, and
  *  (for graded calls) the grade, whose notes carry labels, never real values. */
@@ -82,7 +82,7 @@ export type CallRecord = {
   durationSeconds: number;
   direction: Direction;
   status: CallStatus;
-  reason?: FilterReason | "no_baa" | "turned_off" | "not_an_opportunity";
+  reason?: FilterReason | "no_baa" | "turned_off" | "not_an_opportunity" | "transcription_failed";
   staff: StaffMatch;
   triage?: { isOpportunity: boolean; callReason: string; callType: ServiceKey; confidence: string };
   grade?: CallGrade;

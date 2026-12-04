@@ -100,6 +100,7 @@ export class RealCallsStack extends Stack {
       lifecycleRules: [{ expiration: Duration.days(1) }, { abortIncompleteMultipartUploadAfter: Duration.days(1) }],
       serverAccessLogsBucket: accessLogs,
       serverAccessLogsPrefix: "inbox/",
+      eventBridgeEnabled: true, // a finished upload starts its Transcribe job
       cors: [{ allowedMethods: [s3.HttpMethods.PUT], allowedOrigins: [props.setmoOrigin], allowedHeaders: ["content-type"], maxAge: 300 }],
       removalPolicy: RemovalPolicy.RETAIN,
     });
@@ -160,6 +161,7 @@ export class RealCallsStack extends Stack {
       INBOX_BUCKET: inbox.bucketName,
       QUEUE_URL: queue.queueUrl,
       MASK_KEY_KMS_ID: maskKeyKey.keyArn,
+      DATA_KMS_ID: dataKey.keyArn,
       PASS_KEY_PARAM: passKey.parameterName,
       SYNC_SECRET_ARN: syncSecret.secretArn,
       NUMBERS_SECRET_ARN: numbersSecret.secretArn,
@@ -194,7 +196,7 @@ export class RealCallsStack extends Stack {
     };
     const intake = fn("intake", "api");
     const processor = fn("processor", "queue", { timeout: Duration.minutes(5), memorySize: 1024 });
-    const transcribeDone = fn("transcribe-done", "async", { timeout: Duration.minutes(1) });
+    const transcribe = fn("transcribe", "async", { timeout: Duration.minutes(1) });
     const viewer = fn("viewer", "api");
     const sync = fn("sync", "api");
     const notifier = fn("notifier", "async", { timeout: Duration.minutes(2) });
@@ -203,9 +205,8 @@ export class RealCallsStack extends Stack {
 
     // least privilege, function by function
     calls.grantReadWriteData(intake);
-    inbox.grantPut(intake);
+    inbox.grantPut(intake); // the call's details, and presigned recording uploads
     queue.grantSendMessages(intake);
-    intake.addToRolePolicy(new iam.PolicyStatement({ actions: ["transcribe:StartTranscriptionJob"], resources: [transcribeJobs] }));
 
     // At most 5 calls at once: protects Bedrock and Comprehend quotas without
     // reserving concurrency (new accounts may start with a limit of 10).
@@ -226,11 +227,14 @@ export class RealCallsStack extends Stack {
       }),
     );
 
-    calls.grantReadWriteData(transcribeDone);
-    inbox.grantReadWrite(transcribeDone);
-    inbox.grantDelete(transcribeDone);
-    queue.grantSendMessages(transcribeDone);
-    transcribeDone.addToRolePolicy(new iam.PolicyStatement({ actions: ["transcribe:GetTranscriptionJob", "transcribe:DeleteTranscriptionJob"], resources: [transcribeJobs] }));
+    // Transcribe reads the recording and writes its output with this function's
+    // permissions (forward access sessions), so the bucket and key grants here
+    // cover the job too.
+    calls.grantWriteData(transcribe);
+    inbox.grantReadWrite(transcribe);
+    inbox.grantDelete(transcribe);
+    queue.grantSendMessages(transcribe);
+    transcribe.addToRolePolicy(new iam.PolicyStatement({ actions: ["transcribe:StartTranscriptionJob", "transcribe:GetTranscriptionJob", "transcribe:DeleteTranscriptionJob"], resources: [transcribeJobs] }));
 
     calls.grantReadWriteData(viewer);
     keys.grantReadData(viewer);
@@ -312,9 +316,13 @@ export class RealCallsStack extends Stack {
     });
 
     // ---- schedules and events ----
+    new events.Rule(this, "RecordingUploaded", {
+      eventPattern: { source: ["aws.s3"], detailType: ["Object Created"], detail: { bucket: { name: [inbox.bucketName] }, object: { key: [{ prefix: "recordings/" }] } } },
+      targets: [new targets.LambdaFunction(transcribe)],
+    });
     new events.Rule(this, "TranscribeFinished", {
-      eventPattern: { source: ["aws.transcribe"], detailType: ["Transcribe Job State Change"], detail: { TranscriptionJobStatus: ["COMPLETED", "FAILED"] } },
-      targets: [new targets.LambdaFunction(transcribeDone)],
+      eventPattern: { source: ["aws.transcribe"], detailType: ["Transcribe Job State Change"], detail: { TranscriptionJobName: [{ prefix: "rc_" }], TranscriptionJobStatus: ["COMPLETED", "FAILED"] } },
+      targets: [new targets.LambdaFunction(transcribe)],
     });
     new events.Rule(this, "Hourly", { schedule: events.Schedule.rate(Duration.hours(1)), targets: [new targets.LambdaFunction(notifier)] });
     new events.Rule(this, "Daily", { schedule: events.Schedule.cron({ hour: "8", minute: "15" }), targets: [new targets.LambdaFunction(sweeper)] });

@@ -8,10 +8,12 @@ import { S3Client } from "@aws-sdk/client-s3";
 import { SQSClient } from "@aws-sdk/client-sqs";
 import { SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
 import { SSMClient } from "@aws-sdk/client-ssm";
+import { TranscribeClient } from "@aws-sdk/client-transcribe";
 import { bedrockModelClient } from "../grade/model";
 import { comprehendDetector } from "./comprehend";
 import { kmsSealer } from "./envelope";
-import { makeInbox } from "./inbox";
+import { makeInbox, presignRecordingPut } from "./inbox";
+import { makeTranscriber } from "./transcribe";
 import { makeQueue } from "./queue";
 import { DynamoStore } from "./store";
 
@@ -31,6 +33,8 @@ function build() {
     store,
     s3,
     inbox: makeInbox(s3, need("INBOX_BUCKET")),
+    presign: (key: string, contentType: string) => presignRecordingPut(s3, need("INBOX_BUCKET"), key, contentType),
+    transcriber: makeTranscriber(new TranscribeClient({}), { bucket: need("INBOX_BUCKET"), kmsKeyId: process.env.DATA_KMS_ID }),
     queue: makeQueue(new SQSClient({}), need("QUEUE_URL")),
     detector: comprehendDetector(new ComprehendClient({})),
     model: bedrockModelClient(),

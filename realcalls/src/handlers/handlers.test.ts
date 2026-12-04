@@ -31,6 +31,7 @@ function intakeDeps(over: Partial<{ settings: CustomerSettings | null; failPut: 
   const sent: unknown[] = [];
   const seen = new Map<string, string>();
   const released: string[] = [];
+  const pending: { key: string; value: unknown }[] = [];
   const deps: IntakeDeps = {
     store: {
       async getSettings() { return over.settings === undefined ? SETTINGS : over.settings; },
@@ -44,11 +45,15 @@ function intakeDeps(over: Partial<{ settings: CustomerSettings | null; failPut: 
       },
       async releaseExternalId(c, s, ext) { released.push(`${c}|${s}|${ext}`); seen.delete(`${c}|${s}|${ext}`); },
     },
-    inbox: { async put(key, call) { if (over.failPut) throw new Error("S3 down"); puts.push({ key, call }); } },
+    inbox: {
+      async put(key, call) { if (over.failPut) throw new Error("S3 down"); puts.push({ key, call }); },
+      async putJson(key, value) { pending.push({ key, value }); },
+    },
     queue: { async send(m) { sent.push(m); } },
+    presign: async (key, contentType) => `https://inbox.s3.example/${key}?ct=${contentType}&sig=x`,
     now: () => new Date("2026-12-04T15:00:00Z"),
   };
-  return { deps, puts, sent, released };
+  return { deps, puts, sent, released, pending };
 }
 const apiCall = (payload: unknown, key = "rck_live_good") => ev({ httpMethod: "POST", resource: "/v1/calls", headers: { Authorization: `Bearer ${key}` }, body: JSON.stringify(payload) });
 const CALL = { externalId: "ext-1", officeId: "off-1", direction: "inbound", durationSeconds: 180, caller: { name: "Maria Gonzalez" }, transcript: [{ speaker: "staff", text: "Bright Smiles, this is Sam." }, { speaker: "caller", text: "Hi, it's Maria." }] };
@@ -112,6 +117,25 @@ test("GHL push: secret checked, contact details kept only as values to mask, off
   assert.equal(m.caller?.name, "Maria Gonzalez");
   assert.deepEqual(t.puts[0].call.turns, [{ speaker: "unknown", text: "thanks for calling this is sam how can i help" }]);
   assert.equal(estimateSeconds([{ speaker: "x", text: "word ".repeat(250) }]), 100);
+});
+
+test("uploads: call details wait in the inbox and an upload link comes back; only audio types", async () => {
+  const t = intakeDeps();
+  const upload = (payload: unknown) => ev({ httpMethod: "POST", resource: "/v1/uploads", headers: { authorization: "Bearer rck_live_good" }, body: JSON.stringify(payload) });
+  const { transcript: _t, ...details } = CALL;
+  const r = await makeIntake(() => t.deps)(upload({ ...details, contentType: "audio/mpeg" }));
+  assert.equal(r.statusCode, 200);
+  const b = body(r);
+  assert.match(b.uploadUrl, new RegExp(`recordings/cust-1/${b.callId}\.mp3`));
+  assert.equal(b.method, "PUT");
+  assert.equal(t.pending[0].key, `pending/cust-1/${b.callId}.json`);
+  const p = t.pending[0].value as { meta: { language?: string; officeId: string }; recordingKey: string };
+  assert.equal(p.recordingKey, `recordings/cust-1/${b.callId}.mp3`);
+  assert.equal(p.meta.language, undefined); // Transcribe will pick English or Spanish
+  assert.equal(t.sent.length, 0); // queued only once it's transcribed
+  assert.equal((await makeIntake(() => t.deps)(upload({ ...details, externalId: "ext-2", contentType: "video/mp4" }))).statusCode, 422);
+  const noBaa = intakeDeps({ settings: { ...SETTINGS, enabled: false } });
+  assert.equal((await makeIntake(() => noBaa.deps)(upload({ ...details, contentType: "audio/wav" }))).statusCode, 403);
 });
 
 // ---------------- sync ----------------

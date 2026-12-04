@@ -8,21 +8,28 @@ import type { CallMeta } from "../pipeline/types";
 
 /** What intake writes and the processor reads. */
 export type RawCall = { meta: CallMeta; turns: Turn[] };
+/** A recording's call details while Transcribe works on it. */
+export type PendingRecording = { meta: CallMeta; recordingKey: string };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type S3Like = { send(command: PutObjectCommand | GetObjectCommand | DeleteObjectCommand): Promise<any> };
 
 export const inboxKey = (customerId: string, callId: string) => `calls/${customerId}/${callId}.json`;
+export const pendingKey = (customerId: string, callId: string) => `pending/${customerId}/${callId}.json`;
 
 export function makeInbox(s3: S3Like, bucket: string) {
+  const putJson = async (key: string, value: unknown) => {
+    await s3.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: JSON.stringify(value), ContentType: "application/json" }));
+  };
+  const getJson = async <T>(key: string): Promise<T> => {
+    const r = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+    return JSON.parse(await r.Body.transformToString("utf-8")) as T;
+  };
   return {
-    async put(key: string, call: RawCall): Promise<void> {
-      await s3.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: JSON.stringify(call), ContentType: "application/json" }));
-    },
-    async get(key: string): Promise<RawCall> {
-      const r = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
-      return JSON.parse(await r.Body.transformToString("utf-8")) as RawCall;
-    },
+    putJson,
+    getJson,
+    put: (key: string, call: RawCall) => putJson(key, call),
+    get: (key: string) => getJson<RawCall>(key),
     async delete(key: string): Promise<void> {
       await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
     },

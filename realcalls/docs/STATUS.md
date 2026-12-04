@@ -50,7 +50,12 @@ Update this file whenever the build moves. It's the first thing to read when pic
   2. answers in the next turn
   3. a name learned mid-call
   4. partly-claimed spoken emails
-- [ ] Recordings: `/v1/uploads` (presigned PUT) → Transcribe → transcribe-done → queue (stub answers 501)
+- [x] Recordings:
+  1. `POST /v1/uploads` returns a presigned PUT (5 min); the call details wait in `pending/`.
+  2. S3 → EventBridge → the `transcribe` function starts the job (speaker labels; English/Spanish picked automatically unless given).
+  3. When the job finishes, turns are written to the inbox, the call is queued, and the recording, raw transcript, pending details and job record are deleted.
+  4. A failed job records the call as `failed`.
+  - To confirm on the first deploy: Transcribe reads and writes the bucket with the function's own permissions (forward access sessions).
 - [ ] CallRail (Phase 3)
 - [ ] Monthly cap alert email to the customer (counting and the cap itself are built)
 - [ ] First deploy to the new account; confirm the open questions below; run the role-play calls through real Comprehend
@@ -96,4 +101,5 @@ Update this file whenever the build moves. It's the first thing to read when pic
   - Pipeline core + CDK infrastructure; synth clean under the HIPAA rules (d80615d).
   - AWS adapters, speakers, the Calls API + GHL intake, sync, viewer, processor, notifier, the role-play corpus, and AWS-SETUP step 5 (deploy access). 53 tests.
   - Adam is setting up the AWS account on 2026-12-05.
+  - Recordings path (uploads → Transcribe → queue). 58 tests.
 - **2026-12-03:** Locked-box plan proposed and costed.
