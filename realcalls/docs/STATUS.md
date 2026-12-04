@@ -57,7 +57,7 @@ Update this file whenever the build moves. It's the first thing to read when pic
   3. When the job finishes, turns are written to the inbox, the call is queued, and the recording, raw transcript, pending details and job record are deleted.
   4. A failed job records the call as `failed`.
   - To confirm on the first deploy: Transcribe reads and writes the bucket with the function's own permissions (forward access sessions).
-- [ ] CallRail (Phase 3)
+- [x] CallRail (Phase 3, built early): hourly pull with the practice's read-only key; Healthcare-plan gate; recordings through Transcribe; office by company; staff by hashed email. See ARCHITECTURE.md, "CallRail", and "Connecting a CallRail practice" below.
 - [x] Monthly limit emails (SetMo side, `checkRealCallCap` in `setmo/src/lib/realcalls.ts`): at 80% of the account's monthly limit and when it's reached, once each a month. They go to the account's admins (group admins for an organization, office admins for a single practice), with a copy to the SetMo team (`SETMO_ALERT_EMAILS`). Counted from the box's numbers (graded calls on days this month, UTC). Counts only, no call details.
 - [ ] First deploy to the new account; confirm the open questions below; run the role-play calls through real Comprehend
 
@@ -81,7 +81,10 @@ SetMo-side code lives in `setmo/` on `realcalls-box`. It's not merged, so the li
   - **Training recommendations from real calls** (`fromRealCalls`). Training impact measures those on real calls, and the office page says "on real calls".
   - Merging needs `RealCallStaffStat` in its new shape (the table isn't in production yet) and the new `recommendation.from_real_calls` column (additive, default false).
 
-### Phase 3: CallRail (3–4 days)
+### Phase 3: CallRail: built (on the branch)
+- Box: `src/sources/callrail.ts` (client), `src/handlers/callrail.ts` (hourly), sync routes `/v1/sync/customers/{id}/callrail` (PUT connect, GET status, DELETE), sealed key (`CRED#callrail`, KMS key `realcalls/source-credentials`), cursor (`CURSOR#callrail`). 9 tests (8 against a stand-in CallRail, 1 SetMo cross-check).
+- SetMo: Real calls card → CallRail (connect with account number + API key, match companies to offices, check, disconnect). `RealCallAccount.callrail*` fields (no key). Roster carries each person's email as a hash for CallRail's `agent_email`.
+- To confirm with the first CallRail practice (CallRail's docs don't say): which ids the call list returns (`CAL…`/`COM…` or numbers); whether `agent_email` is filled for their setup; whether the MP3 keeps two channels (Transcribe could then use channel identification); that the S3 recording link needs no key.
 ### Phase 4: cloud folders (3–5 days, when a customer needs them)
 ### Phase 5: others on request (RingCentral, Zoom Phone, Dialpad, GoTo; Weave once a client uses it)
 
@@ -104,6 +107,14 @@ SetMo-side code lives in `setmo/` on `realcalls-box`. It's not merged, so the li
   - `REALCALLS_NUMBERS_SECRET`: the box's NumbersHmacSecret value
   - `REALCALLS_PASS_PRIVATE_KEY`: an EC P-256 private key in PKCS#8 PEM, on one line with `\n`. Its public key (SPKI PEM) goes in the SSM parameter. Make the pair with `openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt` (private) and `openssl ec -pubout` (public).
 
+## Connecting a CallRail practice
+1. The practice is on a CallRail **Healthcare plan** with CallRail's BAA signed, and call recording is on for their tracking numbers. The box refuses anything else.
+2. In CallRail, they add a user just for this (users are free), then create an **API key** for it. Read-only is enough. A key stops working if its user is removed.
+3. They send their 9-digit **account number** (it's in the CallRail dashboard's address after `/a/`) and the key, over a secure channel.
+4. On Platform → the account → Real calls → CallRail: enter both and Connect. The box checks the key and the plan with CallRail first.
+5. Match each office to its CallRail company and Save offices. Calls on an unmatched company are skipped and counted.
+6. "Check connection" shows the last hourly check: working, calls fetched, or what's wrong.
+
 ## Open questions to confirm on the first deploy
 
 1. Sonnet 4.6 on `bedrock-runtime` with `messages.parse` + `output_config` (structured output) works. If `effort` is refused, set `BOX_GRADE_EFFORT=""`.
@@ -115,6 +126,7 @@ SetMo-side code lives in `setmo/` on `realcalls-box`. It's not merged, so the li
 ## Log
 
 - **2026-12-04:**
+  - CallRail built: hourly pull (no webhooks), Healthcare-plan gate, recordings through Transcribe, sealed key with its own KMS key, SetMo setup on the Real calls card. Synth clean (no warnings); 76 box tests.
   - Monthly limit emails at 80% and 100% (SetMo side, from the numbers).
   - SetMo uses the numbers: Team page column + unmatched note, team-member card (real vs practice), real-call training recommendations measured on real calls. The numbers became daily, shared-skill totals that replace by day and follow reassignments; duplicate queue deliveries skipped. 67 box tests.
   - AWS-SETUP.md matched to AWS's current sign-up (root-email path, Paid plan), the one-button AI opt-out, and Bedrock's first-use access (form + one playground message per model).

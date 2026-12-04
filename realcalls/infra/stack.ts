@@ -71,6 +71,14 @@ export class RealCallsStack extends Stack {
       enableKeyRotation: true,
       removalPolicy: RemovalPolicy.RETAIN,
     });
+    // Phone-system API keys a practice gives the box (CallRail), apart from mask
+    // keys: only the sync function seals them and only the CallRail check opens them.
+    const credsKey = new kms.Key(this, "SourceCredsKey", {
+      alias: "realcalls/source-credentials",
+      description: "Real-call box: envelope key for phone-system API keys",
+      enableKeyRotation: true,
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
 
     // ---- storage ----
     // Server access logs for the buckets (log delivery needs S3-managed encryption).
@@ -161,6 +169,7 @@ export class RealCallsStack extends Stack {
       INBOX_BUCKET: inbox.bucketName,
       QUEUE_URL: queue.queueUrl,
       MASK_KEY_KMS_ID: maskKeyKey.keyArn,
+      CREDS_KMS_ID: credsKey.keyArn,
       DATA_KMS_ID: dataKey.keyArn,
       PASS_KEY_PARAM: passKey.parameterName,
       SYNC_SECRET_ARN: syncSecret.secretArn,
@@ -201,6 +210,7 @@ export class RealCallsStack extends Stack {
     const sync = fn("sync", "api");
     const notifier = fn("notifier", "async", { timeout: Duration.minutes(2) });
     const sweeper = fn("sweeper", "async", { timeout: Duration.minutes(5) });
+    const callrail = fn("callrail", "async", { timeout: Duration.minutes(10), memorySize: 1024 });
     const transcribeJobs = `arn:aws:transcribe:${this.region}:${this.account}:transcription-job/*`;
 
     // least privilege, function by function
@@ -244,6 +254,13 @@ export class RealCallsStack extends Stack {
 
     calls.grantReadWriteData(sync);
     syncSecret.grantRead(sync);
+    credsKey.grant(sync, "kms:GenerateDataKey", "kms:Decrypt"); // seals a CallRail key on connect; opens it to list companies
+
+    // The hourly CallRail check: reads the account's calls with the sealed key,
+    // writes recordings and their details into the inbox (Transcribe takes over).
+    calls.grantReadWriteData(callrail);
+    credsKey.grantDecrypt(callrail);
+    inbox.grantPut(callrail);
 
     calls.grantReadWriteData(notifier);
     numbersSecret.grantRead(notifier);
@@ -286,6 +303,8 @@ export class RealCallsStack extends Stack {
     const customer = v1.addResource("sync").addResource("customers").addResource("{customerId}");
     route(customer, "PUT", sync);
     route(customer.addResource("roster"), "PUT", sync);
+    const callrailRes = customer.addResource("callrail");
+    for (const m of ["PUT", "GET", "DELETE"]) route(callrailRes, m, sync);
     route(api.root.addResource("hooks").addResource("{source}").addResource("{customerId}"), "POST", intake);
 
     // A firewall in front of the API. The common rule set's 8 KB body limit is
@@ -325,6 +344,7 @@ export class RealCallsStack extends Stack {
       targets: [new targets.LambdaFunction(transcribe)],
     });
     new events.Rule(this, "Hourly", { schedule: events.Schedule.rate(Duration.hours(1)), targets: [new targets.LambdaFunction(notifier)] });
+    new events.Rule(this, "CallRailHourly", { schedule: events.Schedule.rate(Duration.hours(1)), targets: [new targets.LambdaFunction(callrail)] });
     new events.Rule(this, "Daily", { schedule: events.Schedule.cron({ hour: "8", minute: "15" }), targets: [new targets.LambdaFunction(sweeper)] });
 
     // ---- backups: 7 days, no more ----

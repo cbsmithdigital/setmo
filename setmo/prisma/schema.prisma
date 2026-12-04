@@ -1315,6 +1315,12 @@ model RealCallAccount {
   lines          String[] // only calls on these lines (empty = all)
   doctorNames    String[]     @map("doctor_names") // left unmasked
   ghlSecretHash  String?      @map("ghl_secret_hash") // SHA-256; the secret is shown once
+  // CallRail: the box holds the API key (sealed); SetMo keeps only these.
+  callrailAccountId   String?   @map("callrail_account_id") // CallRail's 9-digit account number
+  callrailKeyLast4    String?   @map("callrail_key_last4")
+  callrailConnectedAt DateTime? @map("callrail_connected_at")
+  callrailCompanies   Json?     @map("callrail_companies") // [{ id, name }] as CallRail lists them
+  callrailOffices     Json?     @map("callrail_offices") // { officeId: CallRail company id }
   lastSyncedAt   DateTime?    @map("last_synced_at")
   lastSyncError  String?      @map("last_sync_error")
   createdAt      DateTime     @default(now()) @map("created_at")

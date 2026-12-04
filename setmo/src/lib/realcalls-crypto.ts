@@ -5,6 +5,10 @@ import { createHash, createHmac, createPrivateKey, randomBytes, sign, timingSafe
 
 export const sha256hex = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
 
+/** A staff member's email as the box knows it: hashed, so the roster never holds
+ *  emails. Matches CallRail's agent_email (realcalls/src/sources/callrail.ts emailId). */
+export const staffEmailId = (email: string) => `email:${sha256hex(email.trim().toLowerCase())}`;
+
 /** HMAC-SHA256 over "<timestamp>.<METHOD>.<path>.<body>", hex: the box's scheme both ways. */
 export function signRequest(secret: string, ts: string, method: string, path: string, body: string): string {
   return createHmac("sha256", secret).update(`${ts}.${method.toUpperCase()}.${path}.${body}`).digest("hex");

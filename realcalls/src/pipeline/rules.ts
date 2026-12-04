@@ -29,8 +29,10 @@ export function matchStaff(meta: CallMeta, greetingFirstName: string | null | un
     const s = roster.find((r) => r.phoneSystemIds.includes(meta.phoneSystemUserId!));
     if (s) return found(s, "phone_user");
   }
-  const line = lineKey(meta.practiceLine);
-  if (line) {
+  // The phone that picked up first (a desk or someone's own phone), then the practice line.
+  for (const l of [meta.answeredLine, meta.practiceLine]) {
+    const line = lineKey(l);
+    if (!line) continue;
     const hits = inOffice.filter((r) => r.lines.map(lineKey).includes(line));
     if (hits.length === 1) return found(hits[0], "line");
   }

@@ -55,6 +55,8 @@ export type CallMeta = {
   direction: Direction;
   /** The practice's line on the call (dialed, or calling out from). */
   practiceLine?: string | null;
+  /** The phone that picked up, when the source says (CallRail's business_phone_number). */
+  answeredLine?: string | null;
   phoneSystemUserId?: string | null;
   /** The source says this is the caller's first call (CallRail's first_call). */
   firstCall?: boolean | null;

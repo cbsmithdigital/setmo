@@ -6,6 +6,9 @@
 //     CUST#<id> / STAFF#<userId>   the roster
 //     CUST#<id> / COUNT#<month>    graded calls this month
 //     CUST#<id> / HOOK#<source>    a webhook secret's hash
+//     CUST#<id> / CRED#<source>    a phone system's API key (CallRail), sealed with
+//                                  its own KMS key, plus the last check's result
+//     CUST#<id> / CURSOR#<source>  where the next check of that source starts
 //     APIKEY#<sha256> / KEY        an integrator API key's hash → customer
 //     SEEN#<cust>#<source>#<ext>   de-duplication of source ids (90 days)
 //     TOTALS#<cust> / <day>#<office>#<staff>   a staff member's graded calls that day and
@@ -36,8 +39,12 @@ const NONE = "-";
 /** Totals stay well past the 62 days SetMo is sent, so a late reassignment finds them. */
 const TOTALS_KEEP_DAYS = 120;
 
+/** A pulled source's connection, without its key: what SetMo's setup screen shows. */
+export type SourceStatus = { accountId: string; last4: string; connectedAt: string; lastRunAt: string | null; lastStatus: string | null; lastCounts: Record<string, number> | null };
+
 export class DynamoStore implements CallStore {
-  constructor(private doc: DocLike, private t: Tables, private sealer: Sealer) {}
+  /** `creds` seals phone-system API keys (its own KMS key, apart from mask keys). */
+  constructor(private doc: DocLike, private t: Tables, private sealer: Sealer, private creds?: Sealer) {}
 
   // ---- the pipeline's needs ----
   async gradedThisMonth(customerId: string, month: string): Promise<number> {
@@ -231,6 +238,71 @@ export class DynamoStore implements CallStore {
         Item: { pk: `CALL#${e.callId}`, sk: `${e.action.toUpperCase()}#${at.toISOString()}#${e.userId}`, customerId: e.customerId, userId: e.userId, role: e.role, action: e.action, at: at.toISOString(), detail: e.detail ?? null, expiresAtEpoch: epoch(new Date(at.getTime() + (6 * 365 + 2) * DAY)) },
       }),
     );
+  }
+
+  // ---- pulled sources (CallRail) ----
+  async putSourceCredential(customerId: string, source: string, cred: { accountId: string; apiKey: string }, now = new Date()): Promise<void> {
+    if (!this.creds) throw new Error("No sealer for source credentials");
+    const sealed = await this.creds.seal(JSON.stringify(cred), { customerId, source });
+    await this.doc.send(
+      new PutCommand({ TableName: this.t.calls, Item: { pk: `CUST#${customerId}`, sk: `CRED#${source}`, sealed, accountId: cred.accountId, last4: cred.apiKey.slice(-4), connectedAt: now.toISOString() } }),
+    );
+  }
+
+  async getSourceCredential(customerId: string, source: string): Promise<{ accountId: string; apiKey: string } | null> {
+    if (!this.creds) throw new Error("No sealer for source credentials");
+    const r = await this.doc.send(new GetCommand({ TableName: this.t.calls, Key: { pk: `CUST#${customerId}`, sk: `CRED#${source}` } }));
+    if (!r.Item?.sealed) return null;
+    return JSON.parse(await this.creds.open(r.Item.sealed as Sealed, { customerId, source })) as { accountId: string; apiKey: string };
+  }
+
+  async sourceStatus(customerId: string, source: string): Promise<SourceStatus | null> {
+    const r = await this.doc.send(new GetCommand({ TableName: this.t.calls, Key: { pk: `CUST#${customerId}`, sk: `CRED#${source}` } }));
+    const i = r.Item;
+    if (!i) return null;
+    return { accountId: String(i.accountId), last4: String(i.last4), connectedAt: String(i.connectedAt), lastRunAt: (i.lastRunAt as string) ?? null, lastStatus: (i.lastStatus as string) ?? null, lastCounts: (i.lastCounts as Record<string, number>) ?? null };
+  }
+
+  /** The last check's outcome, on the connection (never creates one that was removed meanwhile). */
+  async setSourceStatus(customerId: string, source: string, status: { at: string; status: string; counts: Record<string, number> }): Promise<void> {
+    try {
+      await this.doc.send(
+        new UpdateCommand({
+          TableName: this.t.calls,
+          Key: { pk: `CUST#${customerId}`, sk: `CRED#${source}` },
+          UpdateExpression: "SET lastRunAt = :at, lastStatus = :s, lastCounts = :c",
+          ConditionExpression: "attribute_exists(pk)",
+          ExpressionAttributeValues: { ":at": status.at, ":s": status.status, ":c": status.counts },
+        }),
+      );
+    } catch (e) {
+      if ((e as { name?: string }).name !== "ConditionalCheckFailedException") throw e;
+    }
+  }
+
+  async deleteSourceCredential(customerId: string, source: string): Promise<void> {
+    await this.doc.send(new DeleteCommand({ TableName: this.t.calls, Key: { pk: `CUST#${customerId}`, sk: `CRED#${source}` } }));
+    await this.doc.send(new DeleteCommand({ TableName: this.t.calls, Key: { pk: `CUST#${customerId}`, sk: `CURSOR#${source}` } }));
+  }
+
+  async customersWithSource(source: string): Promise<string[]> {
+    const out: string[] = [];
+    let start: Record<string, unknown> | undefined;
+    do {
+      const r = await this.doc.send(new ScanCommand({ TableName: this.t.calls, FilterExpression: "sk = :s", ExpressionAttributeValues: { ":s": `CRED#${source}` }, ProjectionExpression: "pk", ExclusiveStartKey: start }));
+      for (const i of r.Items ?? []) out.push(String(i.pk).slice("CUST#".length));
+      start = r.LastEvaluatedKey;
+    } while (start);
+    return out;
+  }
+
+  async getCursor(customerId: string, source: string): Promise<string | null> {
+    const r = await this.doc.send(new GetCommand({ TableName: this.t.calls, Key: { pk: `CUST#${customerId}`, sk: `CURSOR#${source}` } }));
+    return (r.Item?.at as string) ?? null;
+  }
+
+  async setCursor(customerId: string, source: string, at: string): Promise<void> {
+    await this.doc.send(new PutCommand({ TableName: this.t.calls, Item: { pk: `CUST#${customerId}`, sk: `CURSOR#${source}`, at } }));
   }
 
   // ---- numbers to SetMo ----

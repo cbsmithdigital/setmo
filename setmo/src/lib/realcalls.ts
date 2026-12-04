@@ -12,10 +12,10 @@ import { prisma } from "@/lib/db";
 import { createClient } from "@/lib/supabase/server";
 import { getActiveRole, type SessionUser } from "@/lib/auth";
 import { mpaOfficeIds } from "@/lib/group";
-import { newApiKey, newSecret, signedHeaders, signViewerPass, verifySigned } from "@/lib/realcalls-crypto";
+import { newApiKey, newSecret, signedHeaders, signViewerPass, staffEmailId, verifySigned } from "@/lib/realcalls-crypto";
 import { planStatChanges, readNumbersMessage, scopeRows } from "@/lib/realcalls-numbers";
 import { REAL_SKILLS, refreshRealCallRecommendations } from "@/lib/realcalls-stats";
-import type { ServiceKey } from "@/generated/prisma/client";
+import { Prisma, type ServiceKey } from "@/generated/prisma/client";
 
 export const ALL_SERVICES: ServiceKey[] = ["IMPLANT", "DENTURE", "COSMETIC", "ORTHO", "WISDOM", "GENERAL"];
 
@@ -51,6 +51,7 @@ export async function boxSettings(accountId: string) {
   const scope = await accountOffices(accountId);
   const ghl = await prisma.ghlIntegration.findMany({ where: { officeId: { in: scope.offices.map((o) => o.id) } }, select: { officeId: true, ghlLocationId: true } });
   const ghlByOffice = new Map(ghl.map((g) => [g.officeId, g.ghlLocationId]));
+  const callrailByOffice = (acc.callrailOffices ?? {}) as Record<string, string>;
   return {
     baaSignedAt: acc.baaSignedAt?.toISOString() ?? null,
     enabled: acc.enabled,
@@ -59,7 +60,7 @@ export async function boxSettings(accountId: string) {
     namesOnScreen: acc.namesOnScreen,
     monthlyCap: acc.monthlyCap,
     filters: { lines: acc.lines, newCallersOnly: acc.newCallersOnly, minSeconds: acc.minSeconds },
-    offices: scope.offices.map((o) => ({ id: o.id, name: o.name, offerFraming: o.offerFraming ?? null, ghlLocationId: ghlByOffice.get(o.id) ?? null })),
+    offices: scope.offices.map((o) => ({ id: o.id, name: o.name, offerFraming: o.offerFraming ?? null, ghlLocationId: ghlByOffice.get(o.id) ?? null, callrailCompanyId: callrailByOffice[o.id] ?? null })),
     practiceNames: [...new Set([scope.name, ...scope.offices.map((o) => o.name)])],
     doctorNames: acc.doctorNames,
     apiKeyHashes: acc.apiKeys.map((k) => k.hash),
@@ -72,20 +73,28 @@ export async function boxRoster(accountId: string) {
   const scope = await accountOffices(accountId);
   const users = await prisma.user.findMany({
     where: { officeId: { in: scope.offices.map((o) => o.id) }, status: { not: "DISABLED" } },
-    select: { id: true, officeId: true, firstName: true, lastName: true, ghlUserMaps: { select: { ghlUserId: true } } },
+    select: { id: true, officeId: true, firstName: true, lastName: true, email: true, ghlUserMaps: { select: { ghlUserId: true } } },
   });
   return {
-    staff: users.map((u) => ({ userId: u.id, officeId: u.officeId!, firstName: u.firstName ?? "", lastName: u.lastName ?? "", phoneSystemIds: u.ghlUserMaps.map((m) => m.ghlUserId), lines: [] as string[] })),
+    // Phone-system ids: GHL user ids, and the email as a hash (CallRail names
+    // whoever answered inside CallRail by email).
+    staff: users.map((u) => ({ userId: u.id, officeId: u.officeId!, firstName: u.firstName ?? "", lastName: u.lastName ?? "", phoneSystemIds: [...u.ghlUserMaps.map((m) => m.ghlUserId), ...(u.email ? [staffEmailId(u.email)] : [])], lines: [] as string[] })),
   };
 }
 
-/** A signed PUT to the box. The signature covers the path from /v1 on (no stage prefix). */
-async function putToBox(path: string, body: unknown) {
+/** A signed request to the box. The signature covers the path from /v1 on (no stage prefix). */
+async function boxRequest(method: "PUT" | "GET" | "DELETE", path: string, body?: unknown): Promise<{ status: number; data: Record<string, unknown> }> {
   const c = realCallsConfig();
   if (!c.apiUrl || !c.syncSecret) throw new Error("Real calls aren't connected yet");
-  const json = JSON.stringify(body);
-  const res = await fetch(`${c.apiUrl}${path}`, { method: "PUT", headers: signedHeaders(c.syncSecret, "PUT", path, json), body: json, signal: AbortSignal.timeout(15_000) });
-  if (!res.ok) throw new Error(`The real-call service answered ${res.status}`);
+  const json = body === undefined ? "" : JSON.stringify(body);
+  const res = await fetch(`${c.apiUrl}${path}`, { method, headers: signedHeaders(c.syncSecret, method, path, json), ...(json ? { body: json } : {}), signal: AbortSignal.timeout(20_000) });
+  const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  return { status: res.status, data };
+}
+
+async function putToBox(path: string, body: unknown) {
+  const r = await boxRequest("PUT", path, body);
+  if (r.status < 200 || r.status >= 300) throw new Error(`The real-call service answered ${r.status}`);
 }
 
 /** Sends an account's settings and roster to the box; records when, or why it didn't. */
@@ -299,6 +308,65 @@ export async function checkRealCallCap(accountId: string, now = new Date()): Pro
   });
 }
 
+// ---- CallRail: the box pulls calls with the practice's read-only API key ----
+// The key passes through here once, on its way to the box (which checks it with
+// CallRail, then seals it). SetMo stores only the account number and the key's
+// last four characters, and never logs it.
+
+type CallRailCompany = { id: string; name: string };
+const companiesOf = (v: unknown): CallRailCompany[] =>
+  Array.isArray(v) ? v.filter((c): c is CallRailCompany => Boolean(c) && typeof c.id === "string" && typeof c.name === "string").map((c) => ({ id: c.id, name: c.name })) : [];
+
+export async function connectCallRail(accountId: string, input: { callrailAccountId: string; apiKey: string }): Promise<{ companies: number }> {
+  const acc = await prisma.realCallAccount.findUnique({ where: { accountId }, select: { id: true } });
+  if (!acc) throw new Error("Set up real calls for this account first");
+  const r = await boxRequest("PUT", `/v1/sync/customers/${accountId}/callrail`, { accountId: input.callrailAccountId.trim(), apiKey: input.apiKey.trim() });
+  if (r.status !== 200) throw new Error(typeof r.data.message === "string" ? r.data.message : `The real-call service answered ${r.status}`);
+  const companies = companiesOf(r.data.companies);
+  const account = r.data.account as { id?: string } | undefined;
+  // One company per office is the usual setup: an account with a single office and company is mapped straight away.
+  const scope = await accountOffices(accountId);
+  const offices = scope.offices.length === 1 && companies.length === 1 ? { [scope.offices[0].id]: companies[0].id } : undefined;
+  await prisma.realCallAccount.update({
+    where: { accountId },
+    data: { callrailAccountId: account?.id ?? input.callrailAccountId.trim(), callrailKeyLast4: input.apiKey.trim().slice(-4), callrailConnectedAt: new Date(), callrailCompanies: companies, ...(offices ? { callrailOffices: offices } : {}) },
+  });
+  return { companies: companies.length };
+}
+
+/** The box's view of the connection (never the key): the last check, and the account's companies now. */
+export async function refreshCallRail(accountId: string): Promise<{ connected: boolean; lastRunAt: string | null; lastStatus: string | null; lastCounts: Record<string, number> | null }> {
+  const r = await boxRequest("GET", `/v1/sync/customers/${accountId}/callrail`);
+  if (r.status !== 200) throw new Error(`The real-call service answered ${r.status}`);
+  if (r.data.connected && Array.isArray(r.data.companies)) await prisma.realCallAccount.update({ where: { accountId }, data: { callrailCompanies: companiesOf(r.data.companies) } });
+  return {
+    connected: Boolean(r.data.connected),
+    lastRunAt: (r.data.lastRunAt as string) ?? null,
+    lastStatus: (r.data.lastStatus as string) ?? null,
+    lastCounts: (r.data.lastCounts as Record<string, number>) ?? null,
+  };
+}
+
+export async function disconnectCallRail(accountId: string): Promise<void> {
+  const r = await boxRequest("DELETE", `/v1/sync/customers/${accountId}/callrail`);
+  if (r.status !== 200) throw new Error(`The real-call service answered ${r.status}`);
+  await prisma.realCallAccount.update({ where: { accountId }, data: { callrailAccountId: null, callrailKeyLast4: null, callrailConnectedAt: null, callrailCompanies: Prisma.DbNull, callrailOffices: Prisma.DbNull } });
+}
+
+/** Which CallRail company is which office. Only the account's offices and its listed companies. */
+export async function saveCallRailOffices(accountId: string, map: Record<string, string | null>): Promise<void> {
+  const acc = await prisma.realCallAccount.findUnique({ where: { accountId }, select: { callrailCompanies: true } });
+  const companyIds = new Set(companiesOf(acc?.callrailCompanies).map((c) => c.id));
+  const officeIds = new Set((await accountOffices(accountId)).offices.map((o) => o.id));
+  const clean: Record<string, string> = {};
+  for (const [officeId, companyId] of Object.entries(map)) {
+    if (!companyId) continue;
+    if (!officeIds.has(officeId) || !companyIds.has(companyId)) throw new Error("That office or CallRail company isn't on this account");
+    clean[officeId] = companyId;
+  }
+  await prisma.realCallAccount.update({ where: { accountId }, data: { callrailOffices: clean } });
+}
+
 /** Everything the platform's Real calls card shows for an account. */
 export async function getRealCallAdmin(accountId: string) {
   const acc = await prisma.realCallAccount.findUnique({ where: { accountId }, include: { apiKeys: { orderBy: { createdAt: "desc" } } } });
@@ -327,6 +395,16 @@ export async function getRealCallAdmin(accountId: string) {
       : null,
     keys: (acc?.apiKeys ?? []).map((k) => ({ id: k.id, label: k.label, lastFour: k.lastFour, createdAt: k.createdAt.toISOString(), revokedAt: k.revokedAt ? k.revokedAt.toISOString() : null })),
     ghlLinkSet: Boolean(acc?.ghlSecretHash),
+    officeList: scope.offices.map((o) => ({ id: o.id, name: o.name })),
+    callrail: acc?.callrailConnectedAt
+      ? {
+          accountId: acc.callrailAccountId,
+          last4: acc.callrailKeyLast4,
+          connectedAt: acc.callrailConnectedAt.toISOString(),
+          companies: companiesOf(acc.callrailCompanies),
+          offices: (acc.callrailOffices ?? {}) as Record<string, string>,
+        }
+      : null,
     lastSyncedAt: acc?.lastSyncedAt ? acc.lastSyncedAt.toISOString() : null,
     lastSyncError: acc?.lastSyncError ?? null,
   };

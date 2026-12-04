@@ -28,6 +28,10 @@ export function makeInbox(s3: S3Like, bucket: string) {
   return {
     putJson,
     getJson,
+    /** A recording, as downloaded from a phone system. */
+    async putBytes(key: string, bytes: Uint8Array, contentType: string): Promise<void> {
+      await s3.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: bytes, ContentType: contentType }));
+    },
     put: (key: string, call: RawCall) => putJson(key, call),
     get: (key: string) => getJson<RawCall>(key),
     async delete(key: string): Promise<void> {

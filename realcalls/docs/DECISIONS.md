@@ -4,6 +4,15 @@ Newest first. "Adam" entries are the product owner's calls. The others are engin
 
 ## 2026-12-04
 
+- **CallRail is pulled hourly, not pushed by webhook.** CallRail's docs, checked 2026-12-04:
+  - It never re-sends a webhook, and repeated failures can switch the integration off. A poller was needed anyway.
+  - The webhook signing key is per company, shared with every other webhook consumer, and visible to the practice's admins.
+  - Pulling needs only a read-only key and no setup inside CallRail. Grading feedback doesn't need minutes-fast delivery.
+- **CallRail gates on `hipaa_account`.** CallRail's terms forbid patient data without a Healthcare plan and its BAA, so the box checks CallRail's own flag on connect and on every run.
+- **CallRail recordings go through Amazon Transcribe, not CallRail's transcripts.** Through the API, transcripts need Premium Conversation Intelligence (since 2026-05-21), they're English-only on HIPAA accounts, and on the basic Healthcare plan recording and transcripts are off by default.
+- **Phone-system keys get their own KMS key** (`realcalls/source-credentials`), apart from mask keys. The viewer can open mask keys; it can't open a CallRail key.
+- **Staff emails reach the box only as SHA-256 hashes** (`email:<hash>` in the roster's phone-system ids), enough to match CallRail's `agent_email`.
+
 - **The monthly limit's emails come from SetMo, not the box.** SetMo already has the account's admins, its email sender (Resend) and the limit itself, and the box's numbers give it the month's count. The box never sends email. At 80% and at the limit, once each a month (a conditional-update claim, so a burst of messages sends one email); the SetMo team gets a copy so Adam can offer more.
 
 - **SetMo's numbers: daily totals, shared skills only, replaced by day.** Replaces the hourly per-staff batch of averages.

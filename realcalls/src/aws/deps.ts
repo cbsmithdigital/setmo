@@ -28,7 +28,13 @@ let built: ReturnType<typeof build> | null = null;
 function build() {
   const s3 = new S3Client({});
   const doc = DynamoDBDocumentClient.from(new DynamoDBClient({}), { marshallOptions: { removeUndefinedValues: true } });
-  const store = new DynamoStore(doc, { calls: need("CALLS_TABLE"), keys: need("KEYS_TABLE"), audit: need("AUDIT_TABLE") }, kmsSealer(new KMSClient({}), need("MASK_KEY_KMS_ID")));
+  const kms = new KMSClient({});
+  const store = new DynamoStore(
+    doc,
+    { calls: need("CALLS_TABLE"), keys: need("KEYS_TABLE"), audit: need("AUDIT_TABLE") },
+    kmsSealer(kms, need("MASK_KEY_KMS_ID")),
+    process.env.CREDS_KMS_ID ? kmsSealer(kms, process.env.CREDS_KMS_ID) : undefined,
+  );
   return {
     store,
     s3,

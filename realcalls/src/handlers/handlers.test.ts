@@ -142,8 +142,13 @@ test("uploads: call details wait in the inbox and an upload link comes back; onl
 function syncDeps() {
   const saved: { settings?: CustomerSettings; creds?: unknown; roster?: StaffMember[] } = {};
   const deps: SyncDeps = {
-    store: { async putSettings(s, c) { saved.settings = s; saved.creds = c; }, async replaceRoster(_c, staff) { saved.roster = staff; } },
+    store: {
+      async putSettings(s, c) { saved.settings = s; saved.creds = c; },
+      async replaceRoster(_c, staff) { saved.roster = staff; },
+      async putSourceCredential() {}, async getSourceCredential() { return null; }, async sourceStatus() { return null; }, async deleteSourceCredential() {},
+    },
     secret: async () => "sync-secret",
+    callrail: () => { throw new Error("no CallRail calls expected"); },
     now: () => Date.parse("2026-12-04T15:00:00Z"),
   };
   return { deps, saved };

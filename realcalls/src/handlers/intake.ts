@@ -1,5 +1,6 @@
 // Call intake: POST /v1/calls (the Calls API), POST /hooks/{source}/{customerId}
-// (GHL now; CallRail next), POST /v1/uploads (recordings: next).
+// (GHL), POST /v1/uploads (recordings). CallRail calls are pulled on a schedule
+// instead (handlers/callrail.ts), through the same office and de-dupe steps.
 //
 // Every path: authenticate → BAA gate (nothing is stored for a customer without
 // one) → work out the office → de-duplicate on the source's id → write the raw
@@ -81,9 +82,16 @@ export function estimateSeconds(turns: Turn[]): number {
 }
 
 /** Which office a call is for, from what the source tells us. */
-export function resolveOffice(settings: CustomerSettings, input: Pick<Incoming, "officeId" | "ghlLocationId" | "practiceLine">): CustomerSettings["offices"][number] | "unknown" | "ambiguous" {
+export function resolveOffice(
+  settings: CustomerSettings,
+  input: Pick<Incoming, "officeId" | "ghlLocationId"> & { practiceLine?: string | null; callrailCompanyId?: string | null },
+): CustomerSettings["offices"][number] | "unknown" | "ambiguous" {
   if (input.officeId) return settings.offices.find((o) => o.id === input.officeId) ?? "unknown";
   if (input.ghlLocationId) return settings.offices.find((o) => o.ghlLocationId === input.ghlLocationId) ?? "unknown";
+  if (input.callrailCompanyId) {
+    const byCompany = settings.offices.find((o) => o.callrailCompanyId === input.callrailCompanyId);
+    if (byCompany) return byCompany;
+  }
   const line = lineKey(input.practiceLine);
   if (line) {
     const byLine = settings.offices.find((o) => (o.lines ?? []).map(lineKey).includes(line));

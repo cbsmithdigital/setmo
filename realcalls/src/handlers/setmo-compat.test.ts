@@ -5,7 +5,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
 import type { APIGatewayProxyEvent } from "aws-lambda";
-import { signedHeaders, signViewerPass, verifySigned, newApiKey, sha256hex as setmoHash } from "../../../setmo/src/lib/realcalls-crypto";
+import { signedHeaders, signViewerPass, verifySigned, newApiKey, sha256hex as setmoHash, staffEmailId } from "../../../setmo/src/lib/realcalls-crypto";
+import { emailId } from "../sources/callrail";
 import { signRequest, verifySignature, sha256hex } from "./shared";
 import { makeViewer, type ViewerDeps } from "./viewer";
 import { numberMessages } from "./notifier";
@@ -89,4 +90,10 @@ test("the box's numbers are what SetMo accepts, and a reassignment moves the cal
   // Someone outside the account, or an impossible score, never gets in.
   assert.equal(scopeRows([{ day, officeId: "off-9", staffUserId: "u-x", graded: 1, overallSum: 3, skillSums: {} }], scope).length, 0);
   assert.equal(readNumbersMessage({ ...before[0], rows: [{ day, officeId: "off-1", staffUserId: "u-sam", graded: 1, overallSum: 9, skillSums: {} }] }), null);
+});
+
+test("a staff email SetMo puts in the roster matches CallRail's agent_email in the box, as a hash on both sides", () => {
+  assert.equal(staffEmailId("Sam.Ortiz@Example.com"), emailId(" sam.ortiz@example.com"));
+  assert.ok(!staffEmailId("sam@example.com").includes("@"));
+  assert.notEqual(staffEmailId("sam@example.com"), emailId("kim@example.com"));
 });
