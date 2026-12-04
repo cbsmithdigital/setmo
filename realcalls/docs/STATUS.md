@@ -17,10 +17,10 @@ Update this file whenever the build moves. It's the first thing to read when pic
 ## Phases
 
 ### Phase 0: paperwork (Adam), alongside the build
-- [ ] New AWS account in the company's name; root MFA; billing alert ([AWS-SETUP.md](AWS-SETUP.md))
+- [ ] New AWS account in the company's name, on the root-email sign-up and the **Paid plan** (the quick Builder ID sign-up and the Free plan can't take the BAA); root MFA; billing alert ([AWS-SETUP.md](AWS-SETUP.md))
 - [ ] Accept the AWS BAA in AWS Artifact
 - [ ] AI services opt-out policy (all services)
-- [ ] Bedrock model access for Anthropic models (use-case form); raise quotas if they start low
+- [ ] Claude in Bedrock: Anthropic's use-case form, then one playground message each to Sonnet 4.6 and Haiku 4.5 (the first use starts each model's Marketplace subscription, which the box's roles can't do); raise quotas if they start low
 - [ ] Deploy access for the build (an IAM Identity Center user or role); AWS CLI on the build machine
 - [ ] Attorney: customer BAA + real-call terms
 - [ ] Cyber/breach insurance quote
@@ -92,6 +92,7 @@ SetMo-side code lives in `setmo/` on `realcalls-box`. It's not merged, so the li
   1. Set the SSM parameter `/realcalls/setmo-pass-public-key` to SetMo's public key.
   2. Copy both HMAC secrets into SetMo's environment.
   3. Confirm the alert-email subscription (`-c alertEmail=...`).
+  4. Check that both Claude models are usable: `aws bedrock get-foundation-model-availability --model-id <id>` shows the agreement available. If the processor gets `AccessDeniedException`, AWS-SETUP step 4 (form + first playground message) wasn't finished.
 - **Connecting SetMo** (Vercel env, Production):
   - `REALCALLS_API_URL`: the API URL output, e.g. `https://<id>.execute-api.us-east-1.amazonaws.com/prod`. Signatures cover the path from `/v1` on; the stage prefix isn't signed.
   - `REALCALLS_SYNC_SECRET`: the box's SyncHmacSecret value
@@ -109,6 +110,7 @@ SetMo-side code lives in `setmo/` on `realcalls-box`. It's not merged, so the li
 ## Log
 
 - **2026-12-04:**
+  - AWS-SETUP.md matched to AWS's current sign-up (root-email path, Paid plan), the one-button AI opt-out, and Bedrock's first-use access (form + one playground message per model).
   - Adam approved building.
   - Masking engine committed (ff7705f).
   - Grader + rubric export + docs (21ba835).

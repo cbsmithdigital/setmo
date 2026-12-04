@@ -4,6 +4,9 @@ Newest first. "Adam" entries are the product owner's calls. The others are engin
 
 ## 2026-12-04
 
+- **AWS sign-up: the root-email path on the Paid plan.** AWS now offers a quick sign-up (AWS Builder ID, no root user) that its own docs say not to use for HIPAA or other regulated workloads. Its free plan can't accept the HIPAA BAA in Artifact and lacks Transcribe, Organizations, IAM Identity Center, GuardDuty and cross-Region features (so no `us.` Claude profiles). Activating advanced features afterwards can't be undone and leaves a Builder-ID-owned project account. AWS-SETUP step 1 says which path to take and how to tell (AWS Account Management + Billing guides, fetched 2026-12-04).
+- **Claude access: the owner sends one playground message per model, and the box's roles stay `bedrock:InvokeModel`-only.** Sonnet 4.6 and Haiku 4.5 still need Anthropic's first-time-use form (models from Opus 4.7 on don't). The first invocation of each model starts its AWS Marketplace subscription, which needs `aws-marketplace:Subscribe`, `Unsubscribe` and `ViewSubscriptions` on the caller, and only the first time. Granting those to Lambda roles for a one-time event isn't worth it (Bedrock user guide, "Access Amazon Bedrock foundation models", fetched 2026-12-04).
+
 - **A real-call "customer" is a Platform account:** an organization, or a single practice's office id when it has no organization. That id is the box's customer id.
 - **SetMo signs passes with node:crypto** (ES256, IEEE P1363 signatures), no new dependency. The signing module is pure, so the box's tests import it and verify both directions.
 - **No real-call access during View as.** Platform staff can't open patient data by viewing as someone.
