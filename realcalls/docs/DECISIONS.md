@@ -4,6 +4,20 @@ Newest first. "Adam" entries are the product owner's calls. The others are engin
 
 ## 2026-12-04
 
+- **Infrastructure as code: AWS CDK in TypeScript** (`infra/`), checked on every synth by cdk-nag's HIPAA Security and AWS Solutions packs (cdk-nag v3, CDK's Validations API). Deliberate exceptions carry reasons in the code:
+  - **No VPC for the functions.** They reach only AWS service endpoints over TLS with SigV4, plus SetMo over HTTPS. A VPC with the interface endpoints these services need would add about $100/mo fixed with no reduction in data exposure. Revisit if a customer requires it.
+  - **No point-in-time recovery on the tables.** It would keep deleted transcripts 35 days; AWS Backup keeps 7.
+  - **Inbox unversioned.** Deleted has to mean deleted.
+  - **No reserved concurrency.** New accounts may have a limit of 10. The processor is capped by its queue's maxConcurrency (5) instead.
+  - **Shared HMAC secrets rotated manually,** yearly, with SetMo.
+  - **No API caching.** Responses can carry patient data and are no-store.
+  - **Auth inside the functions:** viewer pass, HMAC, hashed API keys, webhook secrets. Callers aren't Cognito users.
+- **Lambda runtime Node.js 24 (LTS),** matching the build machine and tests.
+- **Raw calls wait in an S3 inbox,** not in the queue. Queue messages carry only ids.
+- **Pipeline order** (`src/pipeline/process.ts`): BAA gate → filters → mask → quick check → staff match → grade → finalize → store.
+  - A call that isn't an opportunity is counted but its transcript isn't kept (minimum necessary).
+  - Caps count per UTC calendar month.
+
 - **Adam: build it.** "Let's go ahead and start building this structure out." That accepts the locked-box design (AWS account under Amazon's BAA) over HIPAA upgrades on Vercel, Supabase and Sentry.
 - **Defaults pending Adam's explicit OK** (both are per-customer settings):
   - Keep window: masked transcript + key 30 days by default, adjustable 7–60 per customer.

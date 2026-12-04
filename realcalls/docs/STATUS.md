@@ -30,10 +30,10 @@ Update this file whenever the build moves. It's the first thing to read when pic
 ### Phase 1: box + intake (~2.5 weeks), in progress
 - [x] Masking engine `src/mask` (ff7705f): 14 tests
 - [x] Grader `src/grade`: quick check + grade on Bedrock, rubrics copied from SetMo, privacy-check leftovers masked and notes scrubbed. 5 tests with a stand-in model.
-- [ ] Pipeline core `src/pipeline`: filters, staff matching, per-call process (dependency-injected, tested with fakes)
-- [ ] AWS adapters `src/aws`: Comprehend detector, DynamoDB store, KMS envelope for keys, Transcribe start/finish, S3 presign
-- [ ] Lambda handlers `src/handlers`: intake, processor, transcribe-done, viewer, sync, notifier, sweeper
-- [ ] Infrastructure `infra/` (CDK + cdk-nag HIPAA checks): `cdk synth` clean
+- [x] Pipeline core `src/pipeline`: BAA gate, filters, staff matching, `processCall` (dependency-injected). 6 tests with an in-memory store: nothing real reaches a model, the kept transcript is masked, and its key restores it exactly.
+- [x] Infrastructure `infra/` (CDK). `pnpm synth` is clean under cdk-nag's HIPAA Security and AWS Solutions packs: 130 resources. Deliberate exceptions are acknowledged with reasons in `infra/nag.ts` and next to resources in `infra/stack.ts`.
+- [ ] AWS adapters `src/aws`: Comprehend detector (chunked under its 100 KB limit), DynamoDB store, KMS envelope for keys, Transcribe start/finish, S3 presign
+- [ ] Lambda handlers `src/handlers`: stubs with written specs exist (intake, processor, transcribe-done, viewer, sync, notifier, sweeper); build them on the adapters
 - [ ] Intake: uploads, Calls API, GHL moved in (no customer GHL calls exist, so nothing to migrate)
 - [ ] Per-customer counting, monthly cap + alert, BAA gate, auto-delete, access log
 - [ ] Role-play test calls with planted fake names, numbers and dates; masking misses fixed before any real call
@@ -50,6 +50,19 @@ Update this file whenever the build moves. It's the first thing to read when pic
 ### Phase 4: cloud folders (3–5 days, when a customer needs them)
 ### Phase 5: others on request (RingCentral, Zoom Phone, Dialpad, GoTo; Weave once a client uses it)
 
+## Operations (once deployed)
+
+- **Rotating the shared HMAC secrets (yearly, or if one leaks):**
+  1. Generate a new value in Secrets Manager.
+  2. Set it in SetMo's environment as the second accepted value.
+  3. Switch signing to it.
+  4. Remove the old one a day later.
+- **Deploy:** `pnpm synth`, then `npx cdk deploy`, with the deploy login from AWS-SETUP step 5. GuardDuty: if a detector already exists in the account, remove `GuardDuty` from the stack.
+- **First deploy checklist:**
+  1. Set the SSM parameter `/realcalls/setmo-pass-public-key` to SetMo's public key.
+  2. Copy both HMAC secrets into SetMo's environment.
+  3. Confirm the alert-email subscription (`-c alertEmail=...`).
+
 ## Open questions to confirm on the first deploy
 
 1. Sonnet 4.6 on `bedrock-runtime` with `messages.parse` + `output_config` (structured output) works. If `effort` is refused, set `BOX_GRADE_EFFORT=""`.
@@ -63,5 +76,6 @@ Update this file whenever the build moves. It's the first thing to read when pic
 - **2026-12-04:**
   - Adam approved building.
   - Masking engine committed (ff7705f).
-  - Grader + rubric export + docs added.
+  - Grader + rubric export + docs (21ba835).
+  - Pipeline core + CDK infrastructure; synth clean under the HIPAA rules.
 - **2026-12-03:** Locked-box plan proposed and costed.

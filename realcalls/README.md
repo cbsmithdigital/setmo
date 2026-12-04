@@ -56,6 +56,8 @@ Note: a masked transcript is still patient data under HIPAA (redaction is not de
 
 ```
 pnpm install
-pnpm test        # masking tests
+pnpm test        # all tests (made-up calls only)
 pnpm typecheck
+pnpm synth       # CloudFormation + cdk-nag HIPAA checks (no AWS account needed)
+pnpm rubrics:check   # SetMo rubrics copy is current (needs setmo/node_modules)
 ```
