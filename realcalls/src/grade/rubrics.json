@@ -1,0 +1,365 @@
+{
+  "note": "Generated from setmo/src/lib/packs by realcalls/scripts/export-rubrics.ts. Don't edit by hand: change the pack in SetMo, then run pnpm rubrics:export.",
+  "services": {
+    "IMPLANT": {
+      "name": "Implants & full-arch",
+      "rubricId": "implant.v1",
+      "family": "implant",
+      "label": null,
+      "callAbout": null,
+      "appointment": null,
+      "skills": [
+        {
+          "key": "rapport",
+          "name": "Rapport & warmth",
+          "tier": "universal",
+          "guide": "genuine human connection, warm tone, put the lead at ease."
+        },
+        {
+          "key": "listening",
+          "name": "Listening & empathy",
+          "tier": "universal",
+          "guide": "active listening, reflected the lead's words/feelings, didn't talk over."
+        },
+        {
+          "key": "discovery",
+          "name": "Discovery — the 'why'",
+          "tier": "service_specific",
+          "guide": "uncovered the real motivation driving the inquiry."
+        },
+        {
+          "key": "painpoint",
+          "name": "Pain-point exploration",
+          "tier": "service_specific",
+          "guide": "explored functional + emotional pain and its consequences."
+        },
+        {
+          "key": "objection",
+          "name": "Objection handling",
+          "tier": "universal",
+          "guide": "addressed concerns (price, fear, spouse, timing) without being pushy."
+        },
+        {
+          "key": "confidence",
+          "name": "Confidence & leadership",
+          "tier": "universal",
+          "guide": "led the call with calm, assured authority."
+        },
+        {
+          "key": "value",
+          "name": "Value building",
+          "tier": "service_specific",
+          "guide": "tied the outcome to the lead's goals/value, not just price."
+        },
+        {
+          "key": "closing",
+          "name": "Closing the appt",
+          "tier": "universal",
+          "guide": "clearly asked for and secured a booked appointment."
+        }
+      ],
+      "bookedDefinition": "The lead agreed to a consultation — a committed time, a clear yes to coming in, or an accepted booking.",
+      "goodCallText": ""
+    },
+    "DENTURE": {
+      "name": "Dentures & snap-in",
+      "rubricId": "denture.v1",
+      "family": "denture",
+      "label": "denture (full, partial or snap-in)",
+      "callAbout": "dentures — a new or replacement denture, a partial, or dentures that snap onto implants",
+      "appointment": "a denture consultation",
+      "skills": [
+        {
+          "key": "rapport",
+          "name": "Rapport & warmth",
+          "tier": "universal",
+          "guide": "genuine human connection, warm tone, put the lead at ease."
+        },
+        {
+          "key": "listening",
+          "name": "Listening & empathy",
+          "tier": "universal",
+          "guide": "active listening, reflected the lead's words/feelings, didn't talk over."
+        },
+        {
+          "key": "dent_daily_impact",
+          "name": "Daily-life impact",
+          "tier": "service_specific",
+          "guide": "found out what their teeth or denture actually do to their day — what they avoid eating, slipping or clicking when they talk, adhesive, sore spots, hiding their smile — and why they're calling now; reflected it back in the caller's own words before talking about solutions."
+        },
+        {
+          "key": "dent_options_clarity",
+          "name": "Options without overpromising",
+          "tier": "service_specific",
+          "guide": "explained in plain words that the consultation is where the dentist examines them and walks through the options — a new full or partial denture, an immediate denture if teeth need to come out, or a denture that snaps onto a few implants — without diagnosing over the phone, promising a result, or quoting a final price; answered 'how long will it take' and 'will I be without teeth' honestly (the dentist plans it, and most people aren't left without teeth)."
+        },
+        {
+          "key": "objection",
+          "name": "Objection handling",
+          "tier": "universal",
+          "guide": "addressed concerns (price, fear, spouse, timing) without being pushy."
+        },
+        {
+          "key": "confidence",
+          "name": "Confidence & leadership",
+          "tier": "universal",
+          "guide": "led the call with calm, assured authority."
+        },
+        {
+          "key": "dent_cost_path",
+          "name": "Cost & coverage path",
+          "tier": "service_specific",
+          "guide": "handled cost honestly for a denture patient — what their plan, Medicare Advantage allowance or Medicaid typically does for dentures, that the practice will check it, and that payment options exist — without guaranteeing coverage, naming a final price, or pressuring; kept the consultation as the place to get a real number."
+        },
+        {
+          "key": "closing",
+          "name": "Closing the appt",
+          "tier": "universal",
+          "guide": "clearly asked for and secured a booked appointment."
+        }
+      ],
+      "bookedDefinition": "The caller accepted a specific date and time for a denture consultation (exam, x-rays and a look at the options) — for themselves, or for the person they're calling about, with a plan for how that person gets there.",
+      "goodCallText": "\n\nWhat a strong denture (full, partial or snap-in) call looks like:\nA strong call of this type usually runs about 6 to 10 minutes and needs a lot of digging: the setter has to uncover what the problem is really costing the caller, and why they've put it off, before talking about price.\nIt covers:\n- Digs into what their teeth or denture are doing to their life: what they can't eat, slipping or clicking, sore spots, hiding their smile, avoiding people, and how long they've lived with it.\n- Finds out why they're calling now and what has kept them from coming in before (fear, cost, a bad past experience), since most denture callers have put this off for years.\n- Reflects it back in the caller's own words and builds the value of fixing it before talking about price.\n- Explains that the consultation is where the dentist examines them and walks through the options (a new full or partial denture, an immediate denture, or one that snaps onto implants), without diagnosing, promising a result, or quoting a final price.\n- Handles cost and coverage honestly (their plan, Medicare Advantage or Medicaid, which the practice will check, and payment options), and works out how the patient gets to the visit when someone else is calling for them.\n- Asks for a specific day and time and confirms it.\n\nGrade against this call type, not against a longer, deeper kind of call:\n- A call that covers what a strong call covers, warmly and accurately, and books the appointment is a strong call: overall 4.0 or higher however short it was, unless it also had a serious problem (wrong information, rudeness, pressure).\n- Never lower a skill score, or list a miss, for depth this call type doesn't need.\n- Don't mark a call down for its length either: only when extra questions visibly annoyed the lead or got in the way of booking.\n- Keep wins and misses about what this call type needs. On a strong call, misses can be small refinements.\n- This guidance is for scores and coaching only. Judge booked exactly as its definition below says, no more strictly."
+    },
+    "COSMETIC": {
+      "name": "Cosmetic & veneers",
+      "rubricId": "cosmetic.v1",
+      "family": "cosmetic",
+      "label": "cosmetic (whitening, bonding or veneers)",
+      "callAbout": "improving how their smile looks — whitening, bonding or veneers",
+      "appointment": "a cosmetic consultation",
+      "skills": [
+        {
+          "key": "rapport",
+          "name": "Rapport & warmth",
+          "tier": "universal",
+          "guide": "genuine human connection, warm tone, put the lead at ease."
+        },
+        {
+          "key": "listening",
+          "name": "Listening & empathy",
+          "tier": "universal",
+          "guide": "active listening, reflected the lead's words/feelings, didn't talk over."
+        },
+        {
+          "key": "cos_vision",
+          "name": "Vision casting",
+          "tier": "service_specific",
+          "guide": "got the caller to describe what bothers them about their smile today, what they want it to look like, and why now (an event, photos, work, a fresh start); painted the outcome back in the caller's own terms — without promising a specific result."
+        },
+        {
+          "key": "cos_options_education",
+          "name": "Options education",
+          "tier": "service_specific",
+          "guide": "explained the main paths in plain words — whitening, bonding, veneers, straightening first — as possibilities the dentist will recommend at the consultation based on what the caller described; no diagnosing or final prices over the phone, and no pushing someone who asked about whitening toward veneers."
+        },
+        {
+          "key": "objection",
+          "name": "Objection handling",
+          "tier": "universal",
+          "guide": "addressed concerns (price, fear, spouse, timing) without being pushy."
+        },
+        {
+          "key": "confidence",
+          "name": "Confidence & leadership",
+          "tier": "universal",
+          "guide": "led the call with calm, assured authority."
+        },
+        {
+          "key": "cos_investment_framing",
+          "name": "Investment framing",
+          "tier": "service_specific",
+          "guide": "handled money for elective work honestly — that insurance usually doesn't pay for cosmetic work, a range only if the practice publishes one, that payment plans or financing exist — and framed the cost against the result and how long it lasts for this caller, with the consultation as the place to get a real plan and price."
+        },
+        {
+          "key": "closing",
+          "name": "Closing the appt",
+          "tier": "universal",
+          "guide": "clearly asked for and secured a booked appointment."
+        }
+      ],
+      "bookedDefinition": "The caller accepted a specific date and time for a cosmetic consultation (a smile assessment with the dentist).",
+      "goodCallText": "\n\nWhat a strong cosmetic (whitening, bonding or veneers) call looks like:\nA strong call of this type usually runs about 4 to 6 minutes and needs some digging: what the caller wants and why now, without a long interview.\nIt covers:\n- Gets the caller to say what bothers them about their smile and what they'd like it to look like.\n- Finds out why now (an event, photos, work, a fresh start), usually with one good open question, and ties the consultation to it.\n- Explains the options in plain words as possibilities the dentist will recommend at the consultation: no diagnosing, and no pushing someone who asked about whitening toward veneers.\n- Handles money honestly: insurance usually doesn't pay for cosmetic work, payment plans or financing exist, and the consultation is where they get a real plan and price.\n- Asks for a specific day and time and confirms it.\nGood to see, but never a reason to mark a call down:\n- Offering before-and-after photos, or saying what the consultation visit is like.\nNot needed on this kind of call (never lower a score for these or list them as misses):\n- Implant-style questions about pain and its consequences.\n- Long probing once the caller has said what they want and why.\n\nGrade against this call type, not against a longer, deeper kind of call:\n- A call that covers what a strong call covers, warmly and accurately, and books the appointment is a strong call: overall 4.0 or higher however short it was, unless it also had a serious problem (wrong information, rudeness, pressure).\n- Never lower a skill score, or list a miss, for depth this call type doesn't need.\n- Don't mark a call down for its length either: only when extra questions visibly annoyed the lead or got in the way of booking.\n- Keep wins and misses about what this call type needs. On a strong call, misses can be small refinements.\n- This guidance is for scores and coaching only. Judge booked exactly as its definition below says, no more strictly."
+    },
+    "ORTHO": {
+      "name": "Ortho & Invisalign",
+      "rubricId": "ortho.v1",
+      "family": "ortho",
+      "label": "orthodontic (braces or clear aligners)",
+      "callAbout": "straightening teeth — braces or clear aligners",
+      "appointment": "an orthodontic consultation",
+      "skills": [
+        {
+          "key": "rapport",
+          "name": "Rapport & warmth",
+          "tier": "universal",
+          "guide": "genuine human connection, warm tone, put the lead at ease."
+        },
+        {
+          "key": "listening",
+          "name": "Listening & empathy",
+          "tier": "universal",
+          "guide": "active listening, reflected the lead's words/feelings, didn't talk over."
+        },
+        {
+          "key": "orth_candidate_triage",
+          "name": "Candidate triage",
+          "tier": "service_specific",
+          "guide": "established who the patient is (child, teen or adult) and their age, what they've noticed or been told (crowding, gaps, the bite, a dentist's referral), any earlier braces or retainer, and what they're hoping for (braces or clear aligners) — then matched them to the right consultation instead of a one-size pitch."
+        },
+        {
+          "key": "orth_benefits_payment",
+          "name": "Ortho benefits & payment",
+          "tier": "service_specific",
+          "guide": "handled the money questions specific to orthodontics — whether their plan has an orthodontic benefit (often a lifetime maximum with an age limit, separate from regular dental), that the practice will check it, and how payment usually works (a down payment and a monthly plan) — without guaranteeing coverage or quoting a final fee before the exam."
+        },
+        {
+          "key": "objection",
+          "name": "Objection handling",
+          "tier": "universal",
+          "guide": "addressed concerns (price, fear, spouse, timing) without being pushy."
+        },
+        {
+          "key": "confidence",
+          "name": "Confidence & leadership",
+          "tier": "universal",
+          "guide": "led the call with calm, assured authority."
+        },
+        {
+          "key": "orth_consult_framing",
+          "name": "Consult framing",
+          "tier": "service_specific",
+          "guide": "described what the consultation includes (exam, photos or a scan, x-rays, treatment options and timeline, and the cost breakdown), how long it takes and who should come — a parent or guardian for a minor — and tied it to the caller's goal so the visit felt worth making."
+        },
+        {
+          "key": "closing",
+          "name": "Closing the appt",
+          "tier": "universal",
+          "guide": "clearly asked for and secured a booked appointment."
+        }
+      ],
+      "bookedDefinition": "The caller accepted a specific date and time for an orthodontic consultation, with a parent or guardian attending if the patient is a minor.",
+      "goodCallText": "\n\nWhat a strong orthodontic (braces or clear aligners) call looks like:\nA strong call of this type usually runs about 3 to 5 minutes and needs little digging: the reason for the call is usually plain, and the job is to get the right visit booked smoothly.\nIt covers:\n- Finds out who the patient is and their age, what they've noticed or been told (crowding, gaps, the bite, a dentist's referral), and any earlier braces or retainer.\n- Learns whether they're thinking braces or clear aligners, and matches them to the right consultation.\n- When an adult is calling about their own teeth, asks once what made them look into it now.\n- Handles money honestly: whether their plan has an orthodontic benefit (the practice will check it) and how payment usually works (a down payment and a monthly plan), with no guaranteed coverage or final fee on the phone.\n- Says what the consultation includes, and that a parent or guardian comes for a minor.\n- Asks for a specific day and time and confirms it.\nNot needed on this kind of call (never lower a score for these or list them as misses):\n- Emotional digging when a parent is calling about a child or teen.\n- Implant-style questions about pain and how it affects their life.\n- Long value-building before offering a time.\n\nGrade against this call type, not against a longer, deeper kind of call:\n- A call that covers what a strong call covers, warmly and accurately, and books the appointment is a strong call: overall 4.0 or higher however short it was, unless it also had a serious problem (wrong information, rudeness, pressure).\n- Never lower a skill score, or list a miss, for depth this call type doesn't need.\n- Don't mark a call down for its length either: only when extra questions visibly annoyed the lead or got in the way of booking.\n- Keep wins and misses about what this call type needs. On a strong call, misses can be small refinements.\n- This guidance is for scores and coaching only. Judge booked exactly as its definition below says, no more strictly."
+    },
+    "WISDOM": {
+      "name": "Wisdom teeth",
+      "rubricId": "wisdom.v1",
+      "family": "wisdom",
+      "label": "wisdom-teeth",
+      "callAbout": "having their wisdom teeth checked and taken out",
+      "appointment": "a wisdom-teeth consultation",
+      "skills": [
+        {
+          "key": "rapport",
+          "name": "Rapport & warmth",
+          "tier": "universal",
+          "guide": "genuine human connection, warm tone, put the lead at ease."
+        },
+        {
+          "key": "listening",
+          "name": "Listening & empathy",
+          "tier": "universal",
+          "guide": "active listening, reflected the lead's words/feelings, didn't talk over."
+        },
+        {
+          "key": "wis_symptom_triage",
+          "name": "Symptom triage",
+          "tier": "service_specific",
+          "guide": "asked about pain, swelling, fever, trouble opening the mouth or swallowing, and how long it's been going on; recognized the signs that need to be seen right away (spreading swelling, fever, trouble swallowing or breathing) and routed them accordingly — otherwise matched them to a consultation with an x-ray, or used the referral and x-rays they already have."
+        },
+        {
+          "key": "wis_procedure_expectations",
+          "name": "Procedure & recovery expectations",
+          "tier": "service_specific",
+          "guide": "set calm, plain expectations — what happens at the consultation versus surgery day, sedation choices at a high level, that someone must drive them home after sedation, and typical recovery time off school or work — without giving medical advice or guarantees, and in a way that eased the fear rather than feeding it."
+        },
+        {
+          "key": "objection",
+          "name": "Objection handling",
+          "tier": "universal",
+          "guide": "addressed concerns (price, fear, spouse, timing) without being pushy."
+        },
+        {
+          "key": "confidence",
+          "name": "Confidence & leadership",
+          "tier": "universal",
+          "guide": "led the call with calm, assured authority."
+        },
+        {
+          "key": "wis_logistics",
+          "name": "Logistics & coverage",
+          "tier": "service_specific",
+          "guide": "sorted out the practical blockers — timing around school breaks, work or sports, a driver for surgery day, a parent's consent for a minor, and insurance (dental, and sometimes medical for impacted teeth) with the practice checking benefits — giving a range only if the practice publishes one."
+        },
+        {
+          "key": "closing",
+          "name": "Closing the appt",
+          "tier": "universal",
+          "guide": "clearly asked for and secured a booked appointment."
+        }
+      ],
+      "bookedDefinition": "The caller accepted a specific date and time for a wisdom-teeth consultation (exam and x-ray) — or for the procedure itself when the patient already has x-rays and a referral — with a parent or guardian involved if the patient is a minor.",
+      "goodCallText": "\n\nWhat a strong wisdom-teeth call looks like:\nA strong call of this type usually runs about 3 to 5 minutes and needs little digging: the reason for the call is usually plain, and the job is to get the right visit booked smoothly.\nIt covers:\n- Checks symptoms: pain, swelling, fever, trouble opening the mouth or swallowing, and how long it's been going on. Anything serious gets seen right away, and someone in pain gets the soonest reasonable time.\n- Asks whether they already have x-rays or a referral.\n- Explains calmly, without medical advice, the consultation versus surgery day, sedation choices in plain words, that someone must drive them home after sedation, and typical time off to recover.\n- Sorts the practical side: timing around school, work or a trip; a parent or guardian for a minor; insurance, which the practice will check.\n- Answers fear of surgery or anesthesia calmly when it comes up.\n- Asks for a specific day and time and confirms it.\nGood to see, but never a reason to mark a call down:\n- What to bring: x-rays, the referral, an insurance card.\nNot needed on this kind of call (never lower a score for these or list them as misses):\n- Digging into a deeper emotional motivation: the reason for the visit is usually plain.\n- Long value-building before offering a time.\n\nGrade against this call type, not against a longer, deeper kind of call:\n- A call that covers what a strong call covers, warmly and accurately, and books the appointment is a strong call: overall 4.0 or higher however short it was, unless it also had a serious problem (wrong information, rudeness, pressure).\n- Never lower a skill score, or list a miss, for depth this call type doesn't need.\n- Don't mark a call down for its length either: only when extra questions visibly annoyed the lead or got in the way of booking.\n- Keep wins and misses about what this call type needs. On a strong call, misses can be small refinements.\n- This guidance is for scores and coaching only. Judge booked exactly as its definition below says, no more strictly."
+    },
+    "GENERAL": {
+      "name": "New patients & hygiene",
+      "rubricId": "general_np.v1",
+      "family": "general_np",
+      "label": "new-patient or hygiene",
+      "callAbout": "becoming a new patient at the practice",
+      "appointment": "a new-patient appointment",
+      "skills": [
+        {
+          "key": "rapport",
+          "name": "Rapport & warmth",
+          "tier": "universal",
+          "guide": "genuine human connection, warm tone, put the lead at ease."
+        },
+        {
+          "key": "listening",
+          "name": "Listening & empathy",
+          "tier": "universal",
+          "guide": "active listening, reflected the lead's words/feelings, didn't talk over."
+        },
+        {
+          "key": "np_visit_triage",
+          "name": "Right visit for the person",
+          "tier": "service_specific",
+          "guide": "established who the patient is and their age, whether they're new or returning, how long since their last visit, and any current pain or problem — then matched them to the right first visit (full new-patient exam, a child's visit, or a limited exam for a specific problem) instead of defaulting everyone to a cleaning. Screened for anything urgent."
+        },
+        {
+          "key": "np_coverage_clarity",
+          "name": "Insurance & cost clarity",
+          "tier": "service_specific",
+          "guide": "answered the opening insurance or price question inside the first couple of turns, named the plan type and whether the practice is in network, gave the visit fee when the practice publishes one and said honestly that it will be confirmed when it doesn't, and offered a path for someone with no coverage. Never guaranteed what insurance would pay."
+        },
+        {
+          "key": "objection",
+          "name": "Objection handling",
+          "tier": "universal",
+          "guide": "addressed concerns (price, fear, spouse, timing) without being pushy."
+        },
+        {
+          "key": "confidence",
+          "name": "Confidence & leadership",
+          "tier": "universal",
+          "guide": "led the call with calm, assured authority."
+        },
+        {
+          "key": "np_first_visit_framing",
+          "name": "First-visit framing",
+          "tier": "service_specific",
+          "guide": "set out what the first visit actually includes and how long it takes, tied it to the caller's own reason for calling, was warm and non-judgmental about a long gap or embarrassment, and covered what to bring and who comes along."
+        },
+        {
+          "key": "closing",
+          "name": "Closing the appt",
+          "tier": "universal",
+          "guide": "clearly asked for and secured a booked appointment."
+        }
+      ],
+      "bookedDefinition": "The caller accepted a specific date and time for the right first visit (new-patient exam, a child's first visit, or a limited exam for a specific problem), the practice has a name and callback number, and a guardian is attending if the patient is a minor.",
+      "goodCallText": "\n\nWhat a strong new-patient or hygiene call looks like:\nA strong call of this type usually runs about 2 to 5 minutes and needs little digging: the reason for the call is usually plain, and the job is to get the right visit booked smoothly.\nIt covers:\n- Answers the opening insurance or price question early and accurately: never invents a price or promises something the practice doesn't offer.\n- Finds out who the patient is, whether they're new, roughly when they were last seen, and whether anything hurts or is bothering them right now, then books the right first visit and screens for anything urgent.\n- Says what the visit includes and roughly how long it takes.\n- Responds warmly, without judging, to anything personal the caller shares, like embarrassment about a long gap or nerves about the dentist.\n- Asks for a specific day and time and confirms the booking back to the caller.\nGood to see, but never a reason to mark a call down:\n- Confirming the caller's full name and best number (the practice already has the number it called).\n- What to bring, forms to fill in, or who should come along.\n- A reminder or confirmation text.\nNot needed on this kind of call (never lower a score for these or list them as misses):\n- Digging into a deeper motivation behind a routine visit.\n- Exploring how a problem affects their life beyond what's needed to pick the right visit.\n- Long value-building before offering a time.\n\nGrade against this call type, not against a longer, deeper kind of call:\n- A call that covers what a strong call covers, warmly and accurately, and books the appointment is a strong call: overall 4.0 or higher however short it was, unless it also had a serious problem (wrong information, rudeness, pressure).\n- Never lower a skill score, or list a miss, for depth this call type doesn't need.\n- Don't mark a call down for its length either: only when extra questions visibly annoyed the lead or got in the way of booking.\n- Keep wins and misses about what this call type needs. On a strong call, misses can be small refinements.\n- This guidance is for scores and coaching only. Judge booked exactly as its definition below says, no more strictly."
+    }
+  }
+}

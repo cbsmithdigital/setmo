@@ -89,6 +89,9 @@ function keepPhrases(k?: KeepList): string[] {
 }
 
 /** True when a detected date-and-time is only a weekday or time ("Tuesday at 3"). */
+export function isTimeOnly(text: string): boolean {
+  return timeOnly(fold(text));
+}
 function timeOnly(folded: string): boolean {
   const toks = folded.split(/[^\p{L}\p{N}:]+/u).filter(Boolean);
   return toks.length > 0 && toks.every((t) => TIME_WORDS.has(t) || /^\d{1,2}(?::\d{2})?(?:am|pm)?$/.test(t));

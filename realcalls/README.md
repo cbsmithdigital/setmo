@@ -1,5 +1,7 @@
 # The real-call box
 
+**Picking the work up?** Start with [docs/STATUS.md](docs/STATUS.md). Design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Decisions: [docs/DECISIONS.md](docs/DECISIONS.md). AWS account steps: [docs/AWS-SETUP.md](docs/AWS-SETUP.md).
+
 Grading of **real** patient calls, kept apart from the SetMo web app. Everything that touches a real call (intake, transcription, masking, grading, masked transcripts) runs in its own AWS account, under Amazon's BAA. The SetMo app (Vercel + Supabase) never receives call content.
 
 ```

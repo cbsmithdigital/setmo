@@ -1,0 +1,55 @@
+# Real-call box: decisions
+
+Newest first. "Adam" entries are the product owner's calls. The others are engineering choices, made within those calls.
+
+## 2026-12-04
+
+- **Adam: build it.** "Let's go ahead and start building this structure out." That accepts the locked-box design (AWS account under Amazon's BAA) over HIPAA upgrades on Vercel, Supabase and Sentry.
+- **Defaults pending Adam's explicit OK** (both are per-customer settings):
+  - Keep window: masked transcript + key 30 days by default, adjustable 7–60 per customer.
+  - Real names on screen during the window, for managers and the staff member on the call. This follows Adam's "un mask it as we send it back." Can be switched off per customer, which always shows "the caller."
+- **Code location:** `realcalls/`, its own package beside `setmo/` (own dependencies and lockfile, no effect on the Vercel build), on branch `realcalls-box` until it's ready to merge.
+- **Rubrics are copied, not imported:** `scripts/export-rubrics.ts` loads SetMo's pack registry and its `goodCallSection`, and writes `src/grade/rubrics.json`. Real calls get word-for-word the rubric text practice calls get, without pulling SetMo's type graph (Prisma, realism) into the box. `pnpm rubrics:check` catches drift.
+- **Grader prompt mirrors SetMo's live-call scorer** (outcome taxonomy, transcription caveats), with three changes:
+  - each call type's rubric (today's GHL path always grades implant)
+  - incoming vs outgoing framing
+  - a privacy check that lists anything still readable
+- **Partial grades are refused** (missing rubric skill → retry), as SetMo's scorer does.
+- **Bedrock SDK pinned to major 0** (`@anthropic-ai/bedrock-sdk` 0.36, on `@anthropic-ai/sdk` 0.137). Anthropic's Bedrock page: the latest SDK sends API version `2026-10-21`, which 4.6-and-earlier models reject on Bedrock. Version 0.36 sends `bedrock-2023-05-31`.
+- **US inference profiles** (`us.` prefix): processing stays in us-east-1, us-east-2 and us-west-2, at a 10% premium over global. Haiku 4.5 requires a profile id; the bare id isn't accepted.
+- **Structured output via `messages.parse` + `zodOutputFormat`**, like SetMo. Two things to confirm on the first deploy:
+  1. Sonnet 4.6 on `bedrock-runtime` accepts the Messages call with `output_config`. One AWS model card says Messages isn't supported for Sonnet 4.6, while Anthropic's page says use the pinned SDK.
+  2. `effort` is accepted. If it isn't, set `BOX_GRADE_EFFORT=""`.
+
+## 2026-12-03
+
+- **Adam's answers to the Dec 2 plan:**
+  - no audio kept
+  - managers and the staff member see real-call grades
+  - calls with no known staff member are graded at practice level and assigned later
+  - first sources: upload, Calls API, CallRail; cloud folders after
+  - no Weave partner application until a client uses Weave
+  - his attorney reviews the BAA and terms
+  - pricing waits for the first paying customer, but costs must be lined out first so it's profitable from day 1
+  - as cheap and simple as possible, minimal patient data, masked before the AI, unmasked on the way back
+  - transcripts are the usual input
+- **Locked box proposed** (the 14:20 MT message): all real-call data and processing in one AWS account under Amazon's free BAA. This cut fixed costs from about $1,130/mo plus Supabase's add-on to about $30/mo. Per call: about 6–7¢ from a transcript, 9–10¢ from a recording.
+- **Masking honesty:** masking isn't de-identification (AWS says so of its own redaction). It minimizes what the model sees; containment is what limits scope.
+- **Masking pipeline:**
+  1. known caller values
+  2. pattern rules
+  3. Comprehend `DetectPiiEntities`
+  4. the keep-list (staff, practice, doctors, weekdays and times)
+  - steady labels plus a separately encrypted key
+  - the grader reports leftovers, which are masked and logged as misses (counts only)
+- **Retention proposal:** masked transcript + key 30 days; grades kept; audio deleted within minutes (S3 rule: 1 day); backups 7 days.
+- **Only staff-level numbers leave the box:** skill scores (recommendations) and counts (notices, usage). Never call words, outcomes, call types or times. They're sent as hourly batches so no per-call timing leaks.
+
+## 2026-12-02
+
+- Plan for grading real calls from any phone system: one shared pipeline, GHL moved onto it. People are matched by phone-system user, then line, then greeting, then an unassigned queue.
+- Protections: a BAA gate, two-step sign-in for real-call viewers, auto sign-out, an access log kept 6 years, encrypted credentials, no patient data in logs, email or push, and deletion on request or at contract end.
+
+## 2026-09-01
+
+- **Adam: HIPAA standard for every client.** No separate "non-HIPAA" real-call path. Practice calls use fictional patients, so they're unaffected.
