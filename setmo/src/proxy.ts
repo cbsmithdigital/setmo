@@ -29,9 +29,12 @@ function withRef(response: NextResponse, value: string | null): NextResponse {
   return response;
 }
 
-// Presentation decks: a short public link to a self-contained page in /public.
+// Presentation decks and sample pages: a short public link to a self-contained
+// page in /public.
 const DECKS: Record<string, string> = {
   "/teamcare": "/setmo-teamcare-presentation.html",
+  // FoReal sample: what a graded real call could show (a made-up call), for client feedback.
+  "/foreal": "/setmo-foreal-sample.html",
 };
 
 // Next 16 renamed Middleware -> Proxy. This refreshes the Supabase auth session
