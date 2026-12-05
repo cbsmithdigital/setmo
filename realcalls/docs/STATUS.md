@@ -88,6 +88,12 @@ SetMo-side code lives in `setmo/` on `realcalls-box`. It's not merged, so the li
 - The sample is at https://setmo.growdental.ai/foreal (made-up call), served by SetMo like the Team Care deck; setmo-foreal.vercel.app and setmo-real-call-sample.vercel.app forward to it. It shows what's built (score, skills with reasons, coaching, stronger lines, caller follow-up, masked transcript, real vs practice, real-call training recommendations) and some concepts.
 - **Call map** (Adam: "I really like the call map"): the grader marks moments with transcript positions, and the call screen draws the timeline.
 - Notes beside transcript lines, a "What the AI saw" switch, one-tap practice of the moment, assigning a training by hand, callback reminders, a weekly summary.
+- **Location and group samples** (live 2026-12-04, SetMo 8a949d9): https://setmo.growdental.ai/foreal/location and /foreal/group, made-up. Building them for real would need:
+  - **Booked counts in the daily totals:** calls booked and calls with a known outcome. These carry no patient details.
+  - **Booking by kind of call:** a box-side total per location, served through the pass. SetMo's totals leave call type out on purpose.
+  - **Local days:** totals by each location's own day instead of UTC days.
+  - **Small-number rule:** averages only show once a person or location has 3 graded calls.
+  - **Screens:** a location page and a group page in SetMo, and later a call-center view by office served and by agent.
 
 ### Phase 3: CallRail: built (on the branch)
 - Box: `src/sources/callrail.ts` (client), `src/handlers/callrail.ts` (hourly), sync routes `/v1/sync/customers/{id}/callrail` (PUT connect, GET status, DELETE), sealed key (`CRED#callrail`, KMS key `realcalls/source-credentials`), cursor (`CURSOR#callrail`). 9 tests (8 against a stand-in CallRail, 1 SetMo cross-check).

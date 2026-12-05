@@ -4,6 +4,11 @@ Newest first. "Adam" entries are the product owner's calls. The others are engin
 
 ## 2026-12-04
 
+- **Adam: mock up per-location views.** He asked whether there's an interface to show the data per location. After the proposal (location page, group page, call-center view), he said "Yes, please mock those up."
+  - Live, made-up: /foreal/location (Cedar Ridge Dental) and /foreal/group (Canyon Peak Dental Group, 8 locations), SetMo 8a949d9.
+  - They assume booked counts in the daily totals and box-side booking by kind of call. They show averages only from 3 graded calls.
+  - Not built yet.
+
 - **Adam: Claude's limits at a fourth of the proposal.** "Lets do a fourth of that production limit. thats way more than we need now." Sonnet 4.6: 13 requests and 100,000 tokens per minute. Haiku 4.5: 13 requests and 50,000 tokens per minute (US cross-Region, us-east-1).
   - The new account starts at 0, and Service Quotas refuses values below AWS's default. So they go through an AWS Support case that Adam opens.
 
