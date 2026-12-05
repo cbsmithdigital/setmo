@@ -33,8 +33,10 @@ function withRef(response: NextResponse, value: string | null): NextResponse {
 // page in /public.
 const DECKS: Record<string, string> = {
   "/teamcare": "/setmo-teamcare-presentation.html",
-  // FoReal sample: what a graded real call could show (a made-up call), for client feedback.
+  // FoReal samples for client feedback, all made-up: one graded call, one location, one group.
   "/foreal": "/setmo-foreal-sample.html",
+  "/foreal/location": "/setmo-foreal-location.html",
+  "/foreal/group": "/setmo-foreal-group.html",
 };
 
 // Next 16 renamed Middleware -> Proxy. This refreshes the Supabase auth session
