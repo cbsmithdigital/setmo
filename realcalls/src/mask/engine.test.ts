@@ -172,6 +172,15 @@ test("the detector's dates that are only a weekday or time are left alone; its n
   assert.equal(r.turns[1].text, "Thursday works, my sister [PERSON_1] will drive me.");
 });
 
+test("a detected date keeps its weekday readable, and the day of the month stays masked", async () => {
+  const r = await maskCall(
+    [t("staff", "We have Friday the 13th at 9 am, or Monday afternoon."), t("caller", "My birthday is Tuesday, March 3rd 1970.")],
+    { detector: fakeDetector([{ text: "Friday the 13th", type: "DATE_TIME" }, { text: "Tuesday, March 3rd 1970", type: "DATE_TIME" }]) }
+  );
+  assert.equal(r.turns[0].text, "We have Friday [DATE_1] at 9 am, or Monday afternoon.");
+  assert.equal(r.turns[1].text, "My birthday is Tuesday, [DATE_2].");
+});
+
 test("low-confidence detector hits are ignored", async () => {
   const r = await maskCall([t("caller", "I want Crowns and a Bridge.")], { detector: fakeDetector([{ text: "Bridge", type: "NAME", score: 0.3 }]) });
   assert.equal(r.turns[0].text, "I want Crowns and a Bridge.");

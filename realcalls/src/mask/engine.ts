@@ -9,7 +9,7 @@
 // encrypted. If the detector fails, this throws: no grading without it.
 
 import type { Turn, Kind, MaskOptions, MaskResult, MaskKey, CallerDetails, KeepList } from "./types";
-import { fold, labelRe, neutralizeLabels, phraseRe, wordsOf, TIME_WORDS, DIGIT_WORDS } from "./text";
+import { fold, labelRe, neutralizeLabels, phraseRe, wordsOf, TIME_WORDS, DIGIT_WORDS, WEEKDAYS } from "./text";
 import {
   Work, claimPhrase, keepPhrase, claimLiteral, emailRules, dateRules, addressRules, cueRules, numberRules,
   alnumIdRules, spelledRules, introRules, nameParts, digitsOf, answerRules, nameAnswerRules, PRECEDENCE,
@@ -96,6 +96,21 @@ function timeOnly(folded: string): boolean {
   return toks.length > 0 && toks.every((t) => TIME_WORDS.has(t) || /^\d{1,2}(?::\d{2})?(?:am|pm)?$/.test(t));
 }
 
+const WEEKDAY_SET = new Set(WEEKDAYS);
+const WEEKDAY_LEAD = new Set([...WEEKDAYS, "on", "this", "next", "coming", "last", "el", "este", "esta", "proximo", "proxima"]);
+/** Keeps a detected date's weekday readable: Comprehend's "Friday the 13th" masks
+ *  only "the 13th" (found on the first live run of the role-play calls). Only
+ *  weekday words come off the edges, never numbers or number words, so a day of
+ *  the month is never left showing. */
+function trimWeekdays(folded: string, s: number, e: number): [number, number] {
+  const toks = [...folded.slice(s, e).matchAll(/[\p{L}\p{N}]+/gu)].map((m) => ({ a: s + m.index!, b: s + m.index! + m[0].length, t: m[0] }));
+  let i = 0;
+  let j = toks.length - 1;
+  while (i <= j && WEEKDAY_LEAD.has(toks[i].t)) i++;
+  while (j >= i && WEEKDAY_SET.has(toks[j].t)) j--;
+  return i > j ? [s, s] : [toks[i].a, toks[j].b];
+}
+
 /** The parts of [s, e) not covered by any kept stretch (each 2+ letters/digits). */
 function subtract(s: number, e: number, kept: { start: number; end: number }[], text: string): [number, number][] {
   let pieces: [number, number][] = [[s, e]];
@@ -131,10 +146,14 @@ async function applyDetector(works: Work[], texts: string[], opts: MaskOptions) 
     if (!kind) continue;
     works.forEach((w, i) => {
       const ts = offsets[i];
-      const s = Math.max(ent.start, ts) - ts;
-      const e = Math.min(ent.end, ts + texts[i].length) - ts;
+      let s = Math.max(ent.start, ts) - ts;
+      let e = Math.min(ent.end, ts + texts[i].length) - ts;
       if (e <= s) return;
-      if (kind === "DATE" && timeOnly(w.folded.slice(s, e))) return;
+      if (kind === "DATE") {
+        if (timeOnly(w.folded.slice(s, e))) return;
+        [s, e] = trimWeekdays(w.folded, s, e);
+        if (e <= s) return;
+      }
       for (const [a, b] of subtract(s, e, w.kept, w.orig)) w.claimMerge(a, b, kind);
     });
   }
