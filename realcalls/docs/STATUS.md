@@ -19,9 +19,9 @@ Update this file whenever the build moves. It's the first thing to read when pic
 ### Phase 0: paperwork (Adam), alongside the build
 - [x] New AWS account in the company's name, on the root-email sign-up and the **Paid plan** (the quick Builder ID sign-up and the Free plan can't take the BAA); root MFA; billing alert ([AWS-SETUP.md](AWS-SETUP.md)). Adam, 2026-12-04.
 - [x] Accept the AWS BAA in AWS Artifact. Adam, 2026-12-04.
-- [ ] AI services opt-out policy (all services)
-- [ ] Claude in Bedrock: Anthropic's use-case form, then one playground message each to Sonnet 4.6 and Haiku 4.5 (the first use starts each model's Marketplace subscription, which the box's roles can't do); raise quotas if they start low
-- [ ] Deploy access for the build (IAM Identity Center: Admin + RealCallsDeploy permission sets); then Adam sends the access portal URL, the 12-digit account ID and the alert email
+- [x] AI services opt-out policy (all services). Adam, 2026-12-04; the account's effective policy reads optOut.
+- [ ] Claude in Bedrock. Anthropic's form submitted 2026-12-04 from the CLI with Adam's answers (Admin profile); both models' Marketplace agreement AVAILABLE. **Blocked:** the new account's quotas for both models are 0 (`Too many tokens per day`), and Service Quotas refuses requests below the default, so Adam opens an AWS Support case (text in AWS-SETUP step 4) for Sonnet 4.6 13 RPM / 100,000 TPM and Haiku 4.5 13 RPM / 50,000 TPM. When granted: send each model a first message (Admin profile), then grade the role-play calls.
+- [x] Deploy access: IAM Identity Center (Admin + RealCallsDeploy), profiles `realcalls-admin` / `realcalls-deploy` (sso-session `realcalls`) in `~/.aws/config` on the build machine; `cdk bootstrap` done with termination protection (2026-12-04).
 - [x] AWS CLI on the build machine: v2.43.3 unpacked for Adam's Windows user, no admin install, not on PATH: `%LOCALAPPDATA%\Programs\AWSCLIV2\Amazon\AWSCLIV2\aws.exe` (2026-12-04)
 - [ ] Attorney: customer BAA + real-call terms
 - [ ] Cyber/breach insurance quote
@@ -60,7 +60,9 @@ Update this file whenever the build moves. It's the first thing to read when pic
   - To confirm on the first deploy: Transcribe reads and writes the bucket with the function's own permissions (forward access sessions).
 - [x] CallRail (Phase 3, built early): hourly pull with the practice's read-only key; Healthcare-plan gate; recordings through Transcribe; office by company; staff by hashed email. See ARCHITECTURE.md, "CallRail", and "Connecting a CallRail practice" below.
 - [x] Monthly limit emails (SetMo side, `checkRealCallCap` in `setmo/src/lib/realcalls.ts`): at 80% of the account's monthly limit and when it's reached, once each a month. They go to the account's admins (group admins for an organization, office admins for a single practice), with a copy to the SetMo team (`SETMO_ALERT_EMAILS`). Counted from the box's numbers (graded calls on days this month, UTC). Counts only, no call details.
-- [ ] First deploy to the new account; confirm the open questions below; run the role-play calls through real Comprehend
+- [x] First deploy, 2026-12-04: stack `SetMoRealCalls` (154 resources), alerts to Adam's email (he confirms the subscription). The first try failed creating the trail (the data key didn't allow CloudTrail; fixed in 1d4187c); its empty leftovers were removed and the three unused keys scheduled for deletion (7 days). Redeployed from e6d9b33. Verified: 9 functions, trail logging, GuardDuty on, unsigned API calls refused (401/403).
+- [x] Role-play calls through real Comprehend (`AWS_PROFILE=realcalls-admin pnpm corpus:live`): no leaks; one over-mask ("Friday the 13th" as one date) fixed by keeping weekday words out of detected dates. 9/9 clean.
+- [ ] Open questions 1 and 5 below, once Claude's limits are raised
 
 ### Phase 2: screens (~1 week), in progress on the same branch
 SetMo-side code lives in `setmo/` on `realcalls-box`. It's not merged, so the live app and database are untouched. Merging needs a schema push (3 new tables; SetMo's `db:push` turns on RLS) and the env vars below.
@@ -125,13 +127,14 @@ SetMo-side code lives in `setmo/` on `realcalls-box`. It's not merged, so the li
 
 1. Sonnet 4.6 on `bedrock-runtime` with `messages.parse` + `output_config` (structured output) works. If `effort` is refused, set `BOX_GRADE_EFFORT=""`.
 2. AWS's HIPAA-eligible list covers the exact Bedrock setup, with data retention set to none.
-3. Comprehend's PII detection quality on real dental calls, in English and Spanish.
+3. Comprehend's PII detection quality on real dental calls, in English and Spanish. (The role-play calls are clean on real Comprehend, 2026-12-04.)
 4. CallRail: do healthcare (HIPAA) accounts allow API keys and webhooks? Are recordings dual-channel?
 5. Real grading token usage, measured on test calls (replacing the estimates in the cost table).
 
 ## Log
 
 - **2026-12-04:**
+  - Box deployed to the new account (stack SetMoRealCalls, from e6d9b33 after a trail fix). Role-play calls clean on real Comprehend after the weekday fix. Anthropic's form submitted; Claude blocked by zero quotas on the new account (support case with Adam). Alert email waits for Adam's confirmation.
   - Adam created the AWS account and accepted the BAA. AWS CLI unpacked for his Windows user. Waiting on AWS-SETUP steps 3–5 and the portal URL, account ID and alert email.
   - FoReal sample moved to https://setmo.growdental.ai/foreal (SetMo 404075c, rollback tag `setmo-rollback-2026-12-04`); the vercel.app addresses forward to it.
   - FoReal sample page for client feedback (setmo-foreal.vercel.app). Adam named the product FoReal and wants the call map.

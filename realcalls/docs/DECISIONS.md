@@ -4,6 +4,23 @@ Newest first. "Adam" entries are the product owner's calls. The others are engin
 
 ## 2026-12-04
 
+- **Adam: Claude's limits at a fourth of the proposal.** "Lets do a fourth of that production limit. thats way more than we need now." Sonnet 4.6: 13 requests and 100,000 tokens per minute. Haiku 4.5: 13 requests and 50,000 tokens per minute (US cross-Region, us-east-1).
+  - The new account starts at 0, and Service Quotas refuses values below AWS's default. So they go through an AWS Support case that Adam opens.
+
+- **Adam approved Anthropic's use-case form:** Grow Dental LLC, https://growdental.ai, Healthcare, external users. The use-case text names who sees the results (the customers' staff and our team) and says details are masked and the BAA is accepted.
+  - Submitted with `put-use-case-for-model-access` from the Admin profile. It reads back identical.
+  - intendedUsers is "1". AWS doesn't document the codes; a third party says "0" is internal. That's why the text states it plainly.
+
+- **Adam approved the deploy ("go ahead with the box"). Alerts go to adam@growdental.ai.**
+  - The first try failed creating the CloudTrail trail. CDK's Trail adds the bucket policy, not the KMS key policy.
+  - Fix (1d4187c): the data key lets cloudtrail.amazonaws.com GenerateDataKey*/DescribeKey only for `trail/realcalls-trail` (aws:SourceArn + aws:SourceAccount). There's no encryption-context condition, so S3 default encryption done on CloudTrail's behalf works too.
+  - The failed try's retained leftovers were checked empty, then removed: 3 tables, 3 buckets, 11 log groups and the backup vault. Two had fixed names (the WAF log group and the vault) and would have blocked a retry. Its 3 keys were scheduled for deletion (7 days, 2026-12-11).
+  - Deployed from 1d4187c, then e6d9b33.
+
+- **A detected date keeps its weekday.** On real Comprehend, the role-play calls leaked nothing but hid "Friday" inside "Friday the 13th".
+  - Detected dates now lose only weekday words at their edges. Numbers and number words never come off, so a day of the month can't show.
+  - The live check is `pnpm corpus:live`. The calls are in `src/mask/corpus.ts`.
+
 - **Adam: the FoReal sample lives at https://setmo.growdental.ai/foreal.** SetMo serves it like the Team Care deck (proxy `DECKS` map, page in `setmo/public/setmo-foreal-sample.html`, open without login, `X-Robots-Tag: noindex`), so no DNS change was needed. setmo-foreal.vercel.app and setmo-real-call-sample.vercel.app forward to it. SetMo commit 404075c; rollback tag `setmo-rollback-2026-12-04`.
 
 - **Adam created the AWS account and accepted the AWS BAA.** The AWS CLI v2 for the deploy was unpacked for Adam's Windows user from Amazon's signed MSI (`msiexec /a`, no admin install, not on PATH): `%LOCALAPPDATA%\Programs\AWSCLIV2\Amazon\AWSCLIV2\aws.exe`, version 2.43.3.

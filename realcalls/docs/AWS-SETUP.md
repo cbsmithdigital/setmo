@@ -42,13 +42,24 @@ Claude models switch on the first time they're used. There's no access request t
 2. Open **Model catalog**, choose **Claude Sonnet 4.6**, and open it in the **playground**.
 3. When the Anthropic form appears, fill it in:
    - company name and website
-   - intended users: **internal**
+   - intended users: **external** (the people who see the results are the customers' staff)
    - industry: healthcare
    - use case: "Grading dental front-desk phone calls to train staff. Personal details are masked before grading. HIPAA workload; the AWS BAA is accepted."
 4. Send the playground a short message, such as "Hello". Never paste patient details there.
 5. Do steps 2 and 4 again with **Claude Haiku 4.5**.
 6. If the playground says access is denied, wait 15 minutes and try again. The form and the subscription can take that long to clear.
 7. New accounts sometimes start with low limits. If **Service Quotas** shows a small requests-per-minute or tokens-per-minute limit for these models, request an increase.
+
+**What happened on our account (2026-12-04).**
+- The new console's **Workbench** never showed Anthropic's form. Sending "Hello" failed with "403 amazon.ergo-1.0 is not available for this account": the Workbench calls Amazon's own Ergo model, which the new account didn't have.
+- So Claude submitted the form from this computer with `aws bedrock put-use-case-for-model-access`, using the Admin profile, after Adam approved the answers. It takes the form JSON base64-encoded. The keys are companyName, companyWebsite, intendedUsers, industryOption, otherIndustryOption and useCases.
+- The first messages then failed with `Too many tokens per day`. The account's Claude quotas were **0**, and Service Quotas only accepts values above the default (10,000 requests and 6,000,000 tokens per minute). The fix is a case in **Support Center**: Create case → Account and billing. The request asks for, in us-east-1:
+  - Cross-region requests per minute, Sonnet 4.6 (L-00FF3314): 13
+  - Cross-region tokens per minute, Sonnet 4.6 (L-15B8E632): 100,000
+  - Cross-region requests per minute, Haiku 4.5 (L-CCA5DF70): 13
+  - Cross-region tokens per minute, Haiku 4.5 (L-58BE175A): 50,000
+
+  Basic support can't open cases from the CLI.
 
 ## 5. Give the build deploy access
 This sets up a sign-in that hands out short-lived logins. Claude can deploy from this computer, but only after you approve each sign-in in your browser. Nobody types or stores a password or access key. Don't share the root login, and don't create access keys for it.
