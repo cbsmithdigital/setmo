@@ -63,6 +63,25 @@ export class RealCallsStack extends Stack {
         conditions: { ArnLike: { "kms:EncryptionContext:aws:logs:arn": `arn:aws:logs:${this.region}:${this.account}:*` } },
       }),
     );
+    // The audit trail encrypts its log files with this key. CDK's Trail adds the
+    // bucket policy but not this (the first deploy failed without it). Only this
+    // account's trail, by name. No encryption-context condition, so files S3
+    // encrypts by bucket default on CloudTrail's behalf (aws:s3:arn context) work too.
+    const trailName = "realcalls-trail";
+    dataKey.addToResourcePolicy(
+      new iam.PolicyStatement({
+        sid: "CloudTrail",
+        principals: [new iam.ServicePrincipal("cloudtrail.amazonaws.com")],
+        actions: ["kms:GenerateDataKey*", "kms:DescribeKey"],
+        resources: ["*"],
+        conditions: {
+          StringEquals: {
+            "aws:SourceArn": `arn:aws:cloudtrail:${this.region}:${this.account}:trail/${trailName}`,
+            "aws:SourceAccount": this.account,
+          },
+        },
+      }),
+    );
     // Mask keys (label → real value) get their own key: reading a transcript
     // and reading what's behind its labels are separate permissions.
     const maskKeyKey = new kms.Key(this, "MaskKeyKey", {
@@ -369,6 +388,7 @@ export class RealCallsStack extends Stack {
     });
     const trailLogs = new logs.LogGroup(this, "TrailCloudWatchLogs", { retention: logs.RetentionDays.ONE_YEAR, encryptionKey: dataKey, removalPolicy: RemovalPolicy.RETAIN });
     new cloudtrail.Trail(this, "Trail", {
+      trailName,
       bucket: trailBucket,
       encryptionKey: dataKey,
       isMultiRegionTrail: true,
